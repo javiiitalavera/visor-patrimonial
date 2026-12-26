@@ -1,4 +1,4 @@
-/* Visor Patrimonial v4.3 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v4.3.1 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -53,7 +53,13 @@
   }
 
   /** Lo derivado de Portfolio Performance se calcula una vez por archivo. */
-  const deriveX = () => { if (!pp) return X = null; if (!X || X.pp !== pp) X = { pp, pos: PP.positions(pp) }; return X; };
+  const deriveX = () => { if (!pp) return X = null; if (!X || X.pp !== pp) X = { pp, pos: PP.positions(pp), nick: nicks(pp.sec) }; return X; };
+  /** Nombre corto: sin la coletilla de clase («Fund Investor EUR Accumulation»). Si dos quedan iguales, se deja el completo. */
+  function nicks(sec) {
+    const cut = n => { let a = n.trim(), b; do { b = a; a = a.replace(/[\s,-]+(fund|investor|institutional|accumulation|accumulating|acc|eur|shares?|class|clase|[a-z]-acc(-eur)?|\(?(acc|eur)\)?)$/i, ''); } while (a !== b); return a.length > 5 ? a : n; };
+    const m = new Map(sec.map(s => [s.n, cut(s.n)])), c = {}; m.forEach(v => { c[v] = (c[v] || 0) + 1; }); m.forEach((v, k) => { if (c[v] > 1) m.set(k, k); }); return m;
+  }
+  const nick = s => (X && X.nick.get(s.n)) || s.n;
 
   /* ── Gráficos ── */
   const killCharts = () => { charts.forEach(c => c.destroy()); charts = []; };
@@ -249,7 +255,7 @@
     const years = {}; pp.tx.forEach(t => { const y = t.d.slice(0, 4), o = years[y] || (years[y] = { div: 0, fee: 0, tax: 0 }); if (t.t === 'A_DIVIDENDS') o.div += t.v + (t.x || 0); o.fee += (t.c || 0) + (t.t === 'A_FEES' ? t.v : t.t === 'A_FEES_REFUND' ? -t.v : 0); o.tax += (t.x || 0) + (t.t === 'A_TAXES' ? t.v : t.t === 'A_TAX_REFUND' ? -t.v : 0); });
     const from = `${+y0 - 1}${pp.today.slice(4)}`, div12 = C.sum(pp.tx.filter(t => t.t === 'A_DIVIDENDS' && t.d > from).map(t => t.v + (t.x || 0))), noPx = open.filter(p => !p.value), short = all.filter(p => p.short);
     const old = open.filter(p => p.s.pd && (Date.parse(pp.today) - Date.parse(p.s.pd)) / 864e5 > 10), ter = open.filter(p => terOf(p.s)), terV = C.sum(ter.map(p => p.value)), terE = C.sum(ter.map(p => p.value * terOf(p.s)));
-    const row = ({ p, v }) => { const g = p.gain * (p.value ? v / p.value : 0); return `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(p.s.n)}</span><b>${eur(v)}</b><small>${pct(v / T)} del total</small><small><span class="${tone(g)}">${sgn(g)}</span>, ${set.sort === 'irr' ? (p.irr === null ? 'TIR —' : 'TIR ' + spct(p.irr)) : spct(p.gainPct)}</small></button></li>`; };
+    const row = ({ p, v }) => { const g = p.gain * (p.value ? v / p.value : 0); return `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(nick(p.s))}</span><b>${eur(v)}</b><small>${pct(v / T)} del total</small><small><span class="${tone(g)}">${sgn(g)}</span>, ${set.sort === 'irr' ? (p.irr === null ? 'TIR —' : 'TIR ' + spct(p.irr)) : spct(p.gainPct)}</small></button></li>`; };
     const ys = Object.keys(years).sort().reverse().filter(y => years[y].div || years[y].fee || years[y].tax), mxG = Math.max(...L.map(g => g.v), 1);
     return plainHero('Cartera', stat('Valor hoy', eur(T), `${open.length} posiciones`) + stat('Ganancia latente', sgn(T - cost), spct(cost ? T / cost - 1 : null) + ' sobre lo que costaron') + stat('Dividendos', eur(div12), 'últimos 12 meses, brutos') + stat('Ya realizado', sgn(C.sum(all.map(p => p.total)) - (T - cost)), 'ventas, dividendos y gastos')) +
       `<div class="wrap grid">${viewBar()}
@@ -263,7 +269,7 @@
       ${compareCard()}
       <section class="card"><h2>Dividendos y gastos, por año</h2><div class="scroll"><table class="fit"><thead><tr><th>Año</th><th>Dividendos</th><th>Comisiones</th><th>Impuestos</th></tr></thead><tbody>${ys.map(y => `<tr><td>${y}</td><td>${eur(years[y].div)}</td><td>${eur(years[y].fee)}</td><td>${eur(years[y].tax)}</td></tr>`).join('') || '<tr><td>Nada anotado</td></tr>'}</tbody></table></div>
         <p class="small soft" style="margin-top:10px">Comisiones de compraventa e impuestos que has anotado.${terV ? ` Además, los gastos corrientes (TER) de ${ter.length} fondos suman unos ${eur(terE)} al año.` : ''}</p></section>
-      ${gone.length ? `<section class="card"><details><summary>Ya vendidas (${gone.length})</summary><ul class="rows">${gone.map(p => `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(p.s.n)}</span><b class="${tone(p.total)}">${sgn(p.total)}</b><small>Resultado final</small><small>${spct(p.totalPct)}</small></button></li>`).join('')}</ul></details></section>` : ''}</div></div>`;
+      ${gone.length ? `<section class="card"><details><summary>Ya vendidas (${gone.length})</summary><ul class="rows">${gone.map(p => `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(nick(p.s))}</span><b class="${tone(p.total)}">${sgn(p.total)}</b><small>Resultado final</small><small>${spct(p.totalPct)}</small></button></li>`).join('')}</ul></details></section>` : ''}</div></div>`;
   }
   /** Mismo mes en los dos sitios: lo que valía cada cartera en Portfolio Performance y lo que anotaste. */
   function compareCard() {
@@ -305,9 +311,12 @@
   const realMonths = i => { const s = pp.sec[i]; return s.h.filter(v => v !== null).length; };
   /** Con qué se puede comparar: índices del archivo o un fondo tuyo con historial. */
   const benches = () => [...indices().filter(s => realMonths(s.i) > 23), ...X.pos.filter(p => p.open && !isStock(p) && realMonths(p.i) > 35).map(p => ({ ...p.s, i: p.i, own: true }))];
+  /** Por defecto: un índice mundial del archivo; si no hay, tu mayor fondo de bolsa mundial. Nunca uno mixto o parcial. */
   function anBench() {
-    const L = benches(), w = /world|mundial|acwi|global/i; return L.find(s => s.n === set.anBench) || L.find(s => !s.own && w.test(s.n)) || L.find(s => w.test(s.n)) || L[0] || null;
+    const L = benches(), w = /world|mundial|acwi|global stock|global equity/i, no = /small|alloc|\d\d\s?\/\s?\d\d|value|emerg|mixt|balanced|bond|treasury|renta fija/i, val = s => (X.pos.find(p => p.i === s.i) || {}).value || 0, big = a => a.sort((x, y) => val(y) - val(x))[0], good = L.filter(s => w.test(s.n) && !no.test(s.n));
+    return L.find(s => s.n === set.anBench) || good.find(s => !s.own) || big(good) || L.find(s => !s.own) || big(L.filter(s => !no.test(s.n) && !isRF(X.pos.find(p => p.i === s.i)))) || L[0] || null;
   }
+  const refName = b => b.own ? nick(b) : 'el índice';
   function calcAn() {
     deriveX(); const b = anBench(), key = (b ? b.i : '') + JSON.stringify(set.ppMap) + JSON.stringify(set.map);
     if (X.an && X.an.key === key) return X.an;
@@ -315,7 +324,8 @@
     const ports = pp.ports.map((n, f) => ({ n, f, s: AN.series(B, x => x === String(f)) })).filter(x => x.s.V[B.M] > 1).sort((a, c) => c.s.V[B.M] - a.s.V[B.M]);
     return X.an = { key, b, B, open, T, all, ports, br: b ? AN.benchReturns(B, b.i) : null, vs: b ? AN.versus(B, X.pos, b.i, PP.irr) : [], risk: AN.risk(B, open), crises: AN.crises(B, open), mix: AN.mix(B, open, isRF) };
   }
-  const link = (p, t) => `<button class="link" style="min-height:0;display:inline;text-align:left" data-pos="${p.i}">${esc(t || p.s.n)}</button>`;
+  // Enlace de verdad y no botón: Safari trata un botón como un bloque y descuadra los nombres de varias líneas.
+  const link = p => `<a class="lk" href="#" role="button" data-pos="${p.i}">${esc(nick(p.s))}</a>`;
 
   /** Avisos a partir de tus límites y tus datos. Describen, no dicen qué comprar o vender. */
   function watch(A) {
@@ -324,7 +334,7 @@
     A.open.filter(p => isStock(p) && p.value / A.T > set.maxStock / 100).forEach(p => add(`${link(p)} pesa un ${pct(p.value / A.T)}`, `Tu límite por acción es el ${num(set.maxStock)} %.`));
     if (R) R.L.filter(x => x.share > .1 && x.share > x.w * 1.8).slice(0, 2).forEach(x => add(`${link(x.p)} pone más riesgo del que parece`, `Es el ${pct(x.w)} de la cartera, pero causa el ${pct(x.share)} de sus subidas y bajadas.`));
     A.open.filter(p => p.gainPct !== null && p.gainPct < -.3).slice(0, 3).forEach(p => said.add(p.i) && add(`${link(p)} está un ${pct(-p.gainPct, 0)} por debajo de lo que te costó`, '¿Sigue en pie el motivo por el que la compraste? Eso pesa más que la caída.'));
-    A.vs.filter(v => v.ok && v.q.open && !said.has(v.q.i) && !isRF(v.q) && v.years >= 3 && v.mine !== null && v.theirs !== null && v.theirs - v.mine > .02).sort((a, b) => a.diff - b.diff).slice(0, 3).forEach(v => add(`${link(v.q)} ha rendido menos que el índice en ${N0.format(v.years)} años`, `Te ha dado un ${pct(v.mine)} anual. Con el mismo dinero y las mismas fechas, el índice habría dado un ${pct(v.theirs)}.`));
+    A.vs.filter(v => v.ok && v.q.open && !said.has(v.q.i) && !isRF(v.q) && v.years >= 3 && v.mine !== null && v.theirs !== null && v.theirs - v.mine > .02).sort((a, b) => a.diff - b.diff).slice(0, 3).forEach(v => add(`${link(v.q)} ha rendido menos que ${esc(refName(A.b))} en ${N0.format(v.years)} años`, `Te ha dado un ${pct(v.mine)} anual. Con el mismo dinero y las mismas fechas, la referencia habría dado un ${pct(v.theirs)}.`));
     if (R) R.pairs.filter(x => x.c >= .985).slice(0, 2).forEach(x => add(`${link(x.a.p)} y ${link(x.b.p)} se mueven igual`, 'Entre los dos no diversifican. Si los tienes repetidos a propósito, no hay nada que hacer.'));
     const small = A.open.filter(p => p.value / A.T < set.minPos / 100); if (small.length > 2) add(`${small.length} posiciones pesan menos del ${num(set.minPos)} %`, `Suman un ${pct(C.sum(small.map(p => p.value)) / A.T)}. Aunque una se duplique, apenas moverá el total.`);
     const noTer = A.open.filter(p => !isStock(p) && !terOf(p.s)); if (noTer.length) add(`${noTer.length === 1 ? 'Hay 1 fondo' : `Hay ${noTer.length} fondos`} sin gastos anotados`, `Toca cada uno y pon su TER para ver lo que te cuesta: ${noTer.slice(0, 4).map(p => link(p)).join(', ')}${noTer.length > 4 ? '…' : ''}.`);
@@ -335,7 +345,7 @@
     const A = calcAn(), { B, b, risk: R } = A, n = +set.anMonths, short = s => esc(s.length > 34 ? s.slice(0, 32) + '…' : s);
     const vs = A.vs.filter(v => v.ok), vo = vs.filter(v => v.q.open), dT = C.sum(vs.map(v => v.diff)), bad = A.vs.filter(v => !v.ok).length;
     const row = (name, val, l, r, w, cls, mark) => `<li><div class="row"><span class="nm">${name}</span><b>${val}</b><small>${l}</small><small>${r}</small>${w === null ? '' : `<span class="track"><i class="${cls || ''}" style="width:${Math.max(0, Math.min(100, w))}%"></i>${mark === undefined ? '' : `<u style="left:${Math.min(100, mark)}%"></u>`}</span>`}</div></li>`;
-    const mxV = Math.max(1, ...vo.map(v => Math.abs(v.diff))), vrow = v => row(link(v.q), `<span class="${tone(v.diff)}">${sgn(v.diff)}</span>`, `Tú: ${v.mine === null ? '—' : spct(v.mine)} anual`, `Índice: ${v.theirs === null ? '—' : spct(v.theirs)}`, Math.abs(v.diff) / mxV * 100, v.diff < 0 ? 'down' : '');
+    const mxV = Math.max(1, ...vo.map(v => Math.abs(v.diff))), vrow = v => row(link(v.q), `<span class="${tone(v.diff)}">${sgn(v.diff)}</span>`, `Tú: ${v.mine === null ? '—' : spct(v.mine)} anual`, `Referencia: ${v.theirs === null ? '—' : spct(v.theirs)}`, Math.abs(v.diff) / mxV * 100, v.diff < 0 ? 'down' : '');
     const more = (L, f, a, t) => L.slice(0, a).map(f).join('') + (L.length > a ? `</ul><details><summary style="font-size:16px">${t || 'Ver las demás'} (${L.length - a})</summary><ul class="rows">${L.slice(a).map(f).join('')}</ul></details><ul class="rows">` : '');
     const vsort = [...vo].sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff));
     const con = AN.contribution(B, n), mxC = Math.max(1, ...con.map(c => Math.abs(c.v))), up = con.filter(c => c.v > 0), dn = con.filter(c => c.v < 0).reverse(), pos = i => X.pos.find(p => p.i === i), crow = c => { const p = pos(c.s); return p ? row(link(p), `<span class="${tone(c.v)}">${sgn(c.v)}</span>`, '', '', Math.abs(c.v) / mxC * 100, c.v < 0 ? 'down' : '') : ''; };
@@ -345,32 +355,32 @@
     const ter = A.open.filter(p => terOf(p.s)), terE = C.sum(ter.map(p => p.value * terOf(p.s))), terV = C.sum(ter.map(p => p.value)), g = set.ret / 100, cost20 = C.sum(ter.map(p => p.value * (Math.pow(1 + g, 20) - Math.pow(1 + g - terOf(p.s), 20)))), terS = [...ter].sort((x, y) => y.value * terOf(y.s) - x.value * terOf(x.s));
     const ws = A.open.map(p => p.value / A.T).sort((x, y) => y - x), eff = 1 / C.sum(ws.map(w => w * w)), cur = {}; A.open.filter(isStock).forEach(p => { const c = p.s.cur || '?'; cur[c] = (cur[c] || 0) + p.value; }); const curL = Object.entries(cur).sort((x, y) => y[1] - x[1]);
     const w = watch(A), M = A.mix;
-    return plainHero('Cartera', stat('Último año', y1 === null ? '—' : spct(y1), 'con precios de mercado') + stat('Frente al índice', b ? sgn(dT) : '—', b ? short(b.n) : 'sin índice en el archivo') + stat('Volatilidad', R ? pct(R.vol) : '—', 'anual, con tus pesos de hoy') + stat('Mayor caída', R ? pct(R.dd) : '—', R ? `en los últimos ${R.months} meses` : '')) +
-      `<div class="wrap grid">${viewBar()}<div class="wide" style="margin-top:-14px">${seg('anTab', [['avisos', 'Avisos'], ['resultados', 'Resultados'], ['riesgo', 'Riesgo'], ['plan', 'Plan']], 'view')}</div>${({
+    return plainHero('Cartera', stat('Último año', y1 === null ? '—' : spct(y1), 'con precios de mercado') + stat('Frente a la referencia', b ? sgn(dT) : '—', b ? short(nick(b)) : 'sin índice en el archivo') + stat('Volatilidad', R ? pct(R.vol) : '—', 'anual, con tus pesos de hoy') + stat('Mayor caída', R ? pct(R.dd) : '—', R ? `en los últimos ${R.months} meses` : '')) +
+      `<div class="wrap grid">${viewBar()}<div class="wide" style="margin-top:-4px">${seg('anTab', [['avisos', 'Avisos'], ['resultados', 'Resultados'], ['riesgo', 'Riesgo'], ['plan', 'Plan']], 'view')}</div>${({
       avisos: () => `<section class="card wide"><h2>Cosas a mirar</h2>${w.length ? `<ul class="watch">${w.map(x => `<li><b>${x.t}</b><p>${x.d}</p></li>`).join('')}</ul>` : '<p class="lead">Nada fuera de tus límites.</p>'}
         <details><summary style="font-size:16px">Cambiar mis límites</summary><div class="fields" style="margin-top:4px"><label class="f">Peso máximo de una acción<span class="in"><input type="number" inputmode="decimal" min="1" max="100" step="1" data-in="maxStock" value="${set.maxStock}">%</span></label><label class="f">Posición pequeña, menos de<span class="in"><input type="number" inputmode="decimal" min="0" max="20" step="0.5" data-in="minPos" value="${set.minPos}">%</span></label></div></details>
         <p class="small soft" style="margin-top:10px">Son avisos según tus límites y tus datos. No son recomendaciones de comprar o vender.</p></section>
       <section class="card"><h2>Coméntalo con Claude</h2><p style="margin-top:8px">Copia un resumen de este análisis para pegarlo en una conversación. Lleva nombres y porcentajes, sin ningún importe.</p><div class="acts"><button class="btn" data-act="copy">Copiar resumen</button></div></section>
       <section class="card"><h2>Concentración</h2><dl class="stats">${stat('Las 5 mayores', pct(C.sum(ws.slice(0, 5)), 0), 'de lo invertido')}${stat('Equivale a', N1.format(eff), `posiciones iguales, de ${ws.length}`)}</dl>
         ${curL.length ? `<div class="group"><span>Divisa de tus acciones</span></div><ul class="rows">${curL.map(([c, v]) => row(esc(c), pct(v / C.sum(curL.map(x => x[1])), 0), '', '', v / curL[0][1] * 100)).join('')}</ul><p class="small soft">Es la divisa en que cotizan. Los fondos en euros también invierten en dólares y otras divisas.</p>` : ''}</section>`,
-      resultados: () => `<section class="card"><h2>¿Y si lo hubieras puesto todo en el índice?</h2>${b ? `<label class="pick" style="grid-template-columns:1fr"><span style="font-size:14px;color:var(--soft)">Comparar con<select class="sel" data-in="anBench">${benches().map(s => `<option value="${esc(s.n)}" ${s.i === b.i ? 'selected' : ''}>${esc(s.n)}${s.own ? ' (lo tienes)' : ''}</option>`).join('')}</select></span></label>
+      resultados: () => `<section class="card"><h2>${b && b.own ? '¿Y si lo hubieras puesto todo en un solo fondo?' : '¿Y si lo hubieras puesto todo en el índice?'}</h2>${b ? `<label class="pick" style="grid-template-columns:1fr"><span style="font-size:14px;color:var(--soft)">Comparar con<select class="sel" data-in="anBench">${benches().map(s => `<option value="${esc(s.n)}" ${s.i === b.i ? 'selected' : ''}>${esc(nick(s))}${s.own ? ' (lo tienes)' : ''}</option>`).join('')}</select></span></label>
         <p class="lead">El mismo dinero, en las mismas fechas, valdría hoy <b>${eur(Math.abs(dT))} ${dT > 0 ? 'menos' : 'más'}</b>.</p>
         <ul class="rows">${more(vsort, vrow, 6)}</ul>
-        <p class="small soft" style="margin-top:8px">El total incluye lo que ya vendiste. ${b.own ? '' : 'Si el índice no suma dividendos, sale un poco peor de lo real. '}Tu renta fija también se compara, aunque su papel sea otro.${bad ? ` ${bad === 1 ? 'Una posición queda' : bad + ' posiciones quedan'} fuera: el índice no tiene precios tan antiguos.` : ''}</p>` : '<p class="small soft" style="margin-top:8px">Añade un índice, como el MSCI World, en Portfolio Performance, descarga sus precios y vuelve a elegir el archivo.</p>'}</section>
+        <p class="small soft" style="margin-top:8px">El total incluye lo que ya vendiste. ${b.own ? 'No hay ningún índice en tu archivo: si añades el MSCI World en Portfolio Performance, se usará ese. ' : 'Si el índice no suma dividendos, sale un poco peor de lo real. '}Tu renta fija también se compara, aunque su papel sea otro.${bad ? ` ${bad === 1 ? 'Una posición queda' : bad + ' posiciones quedan'} fuera: la referencia no tiene precios tan antiguos.` : ''}</p>` : '<p class="small soft" style="margin-top:8px">Añade un índice, como el MSCI World, en Portfolio Performance, descarga sus precios y vuelve a elegir el archivo.</p>'}</section>
       <section class="card"><h2>Qué ha sumado y qué ha restado</h2><div style="margin-top:12px">${seg('anMonths', [[1, '1 mes'], [12, '1 año'], [36, '3 años'], [999, 'Todo']])}</div>
         <p><b class="${tone(C.sum(con.map(c => c.v)))}">${sgn(C.sum(con.map(c => c.v)))}</b> <span class="soft">en total, sin contar aportaciones</span></p>
         <ul class="rows">${more(up, crow, 4, 'Ver las demás que suman')}</ul>${dn.length ? `<div class="group"><span>Restan</span></div><ul class="rows">${more(dn, crow, 4, 'Ver las demás que restan')}</ul>` : ''}</section>
       <section class="card wide"><h2>Rentabilidad por cartera</h2><div class="chart tall"><canvas id="c-ports" role="img" aria-label="Evolución de cada cartera frente al índice"></canvas></div><div id="l-ports"></div>
-        <div class="scroll"><table class="fit"><thead><tr><th>Cartera</th><th>1 año</th><th>3 años</th><th>5 años</th></tr></thead><tbody>${A.ports.map(p => `<tr><td>${esc(p.n)}</td>${tr(p.s.r)}</tr>`).join('')}<tr class="on"><td>Total</td>${tr(A.all.r)}</tr>${b ? `<tr><td>${short(b.n)}</td>${tr(A.br)}</tr>` : ''}</tbody></table></div>
+        <div class="scroll"><table class="fit"><thead><tr><th>Cartera</th><th>1 año</th><th>3 años</th><th>5 años</th></tr></thead><tbody>${A.ports.map(p => `<tr><td>${esc(p.n)}</td>${tr(p.s.r)}</tr>`).join('')}<tr class="on"><td>Total</td>${tr(A.all.r)}</tr>${b ? `<tr><td>${short(nick(b))}</td>${tr(A.br)}</tr>` : ''}</tbody></table></div>
         <p class="small soft" style="margin-top:10px">Anual y sin que influyan las aportaciones. No cuenta el dinero sin invertir.${estd(60) ? ' En parte de estos años no había precios y uso los de tus operaciones.' : ''}</p></section>
       <section class="card"><h2>Lo que cuestan tus fondos</h2>${ter.length ? `<p class="lead"><b>${eur(terE)}</b> al año, un ${pct(terE / terV, 2)} de media.</p><p class="small soft">Ya está descontado de su valor: no lo ves como un cargo. En 20 años, sin aportar más y al ${num(set.ret)} % anual, serían unos ${eur(cost20)} menos.</p>
         <ul class="rows">${more(terS, p => row(link(p), eur(p.value * terOf(p.s)), `${pct(terOf(p.s), 2)} al año`, '', p.value * terOf(p.s) / (terS[0].value * terOf(terS[0].s)) * 100), 6)}</ul>` : '<p class="small soft" style="margin-top:8px">Ningún fondo tiene los gastos anotados. Toca un fondo en Posiciones y escribe su TER, que viene en su ficha.</p>'}</section>`,
       riesgo: () => `${R ? `<section class="card"><h2>Quién pone el riesgo</h2><p class="small soft">La barra es la parte de las subidas y bajadas que causa cada posición. La marca, lo que pesa.</p>
-        <ul class="rows">${more(R.L, x => row(link(x.p), pct(x.share), `Pesa un ${pct(x.w)}`, `Volatilidad ${pct(x.vol, 0)}`, x.share / mxR * 100, '', x.w / mxR * 100), 7)}</ul>${R.out.length ? `<p class="small soft">Sin historial suficiente: ${R.out.map(x => esc(x.p.s.n)).join(', ')}.</p>` : ''}</section>
+        <ul class="rows">${more(R.L, x => row(link(x.p), pct(x.share), `Pesa un ${pct(x.w)}`, `Volatilidad ${pct(x.vol, 0)}`, x.share / mxR * 100, '', x.w / mxR * 100), 7)}</ul>${R.out.length ? `<p class="small soft">Sin historial suficiente: ${R.out.map(x => esc(nick(x.p.s))).join(', ')}.</p>` : ''}</section>
       <section class="card"><h2>Qué amortigua y qué se repite</h2><p class="small soft">De −1 a 1. Cerca de 1, se mueve igual que el resto; cerca de 0 o por debajo, compensa.</p>
         <div class="group"><span>Lo que menos se parece al resto</span></div><ul class="rows">${calm.map(x => row(link(x.p), minus(N2.format(x.rho)), `Pesa un ${pct(x.w)}`, '', null)).join('')}</ul>
         ${pairs.length ? `<div class="group"><span>Los más parecidos entre sí</span></div><ul class="rows">${pairs.map(x => row(`${link(x.a.p)} y ${link(x.b.p)}`, minus(N2.format(x.c)), `Juntos pesan un ${pct(x.a.w + x.b.w)}`, '', null)).join('')}</ul>` : ''}</section>` : `<section class="card"><h2>Riesgo</h2><p class="small soft">Hace falta al menos un año de precios en Portfolio Performance para calcularlo.</p></section>`}
-      ${A.crises.length ? `<section class="card"><h2>Si se repitiera una crisis</h2><p class="small soft">Lo que le habría pasado a tu cartera de hoy, con los precios de entonces.</p><ul class="rows">${A.crises.map(c => `<li><div class="row"><span class="nm">${c.n}</span><b class="${tone(c.eur)}">${sgn(c.eur)}</b><small>${c.low ? `Lo peor: ${esc(c.low.p.s.n)}, ${spct(c.low.r, 0)}` : ''}</small><small>${spct(c.r)}</small><small style="grid-column:1/-1">Lo que mejor aguantó: ${esc(c.high.p.s.n)}, ${spct(c.high.r, 0)}.${c.cover < .95 ? ` Hay precios del ${pct(c.cover, 0)} de la cartera; el resto se estima.` : ''}</small></div></li>`).join('')}</ul><p class="small soft">No incluye coberturas con opciones ni el efectivo.</p></section>` : ''}`,
+      ${A.crises.length ? `<section class="card"><h2>Si se repitiera una crisis</h2><p class="small soft">Lo que le habría pasado a tu cartera de hoy, con los precios de entonces.</p><ul class="rows">${A.crises.map(c => `<li><div class="row"><span class="nm">${c.n}</span><b class="${tone(c.eur)}">${sgn(c.eur)}</b><small>${c.low ? `Lo peor: ${esc(nick(c.low.p.s))}, ${spct(c.low.r, 0)}` : ''}</small><small>${spct(c.r)}</small><small style="grid-column:1/-1">Lo que mejor aguantó: ${esc(nick(c.high.p.s))}, ${spct(c.high.r, 0)}.${c.cover < .95 ? ` Hay precios del ${pct(c.cover, 0)} de la cartera; el resto se estima.` : ''}</small></div></li>`).join('')}</ul><p class="small soft">No incluye coberturas con opciones ni el efectivo.</p></section>` : ''}`,
       plan: () => `${M ? mixCard(A, M) : '<section class="card wide"><h2>Proyección</h2><p class="small soft">Hacen falta dos años de precios de al menos un fondo de renta fija y otro de renta variable.</p></section>'}
       ${targetCard(A)}`
       }[set.anTab] || (() => ''))()}</div>`;
@@ -400,8 +410,8 @@
     const A = X.an, { B, b } = A; if (set.anTab === 'plan') return mixChart(A); if (set.anTab !== 'resultados') return;
     const a = Math.max(1, AN.start(B, 36)), lab = ['', ...B.grid.slice(a)].map((g, i) => mShort((i ? g : B.grid[a - 1]).slice(0, 7)));
     const idx = r => { let v = 100, on = false; return [100, ...r.slice(a).map(x => { if (x === null) return on ? v : null; on = true; return v *= 1 + x; })]; }, cols = ['blue', 'RF', 'Oro', 'Cash'], P = A.ports.filter(p => p.s.r.slice(a).filter(x => x !== null).length > 5 && p.s.r[a] !== null).slice(0, 4), e = v => v === null ? '—' : N0.format(v) + '\u00a0€';
-    chart('c-ports', 'line', lab, [...P.map((p, i) => lineDs(p.n, idx(p.s.r), '--' + cols[i])), ...(b ? [lineDs(b.n, idx(A.br), '--ink', { borderDash: [5, 4], borderWidth: 1.6 })] : [])], { zero: false, fmt: e, ax: e });
-    $('#l-ports').innerHTML = `<p class="small soft" style="margin-top:10px">100 € puestos en cada cartera hace tres años.</p>` + legend([...P.map((p, i) => [cols[i], p.n]), ...(b ? [['ink', b.n]] : [])]);
+    chart('c-ports', 'line', lab, [...P.map((p, i) => lineDs(p.n, idx(p.s.r), '--' + cols[i])), ...(b ? [lineDs(nick(b), idx(A.br), '--ink', { borderDash: [5, 4], borderWidth: 1.6 })] : [])], { zero: false, fmt: e, ax: e });
+    $('#l-ports').innerHTML = `<p class="small soft" style="margin-top:10px">100 € puestos en cada cartera hace tres años.</p>` + legend([...P.map((p, i) => [cols[i], p.n]), ...(b ? [['ink', nick(b)]] : [])]);
   }
   function mixChart(A) {
     if (A.mix) {
@@ -412,9 +422,9 @@
   async function copySummary() {
     const A = calcAn(), R = A.risk, b = A.b, f = v => v === null || v === undefined ? 's/d' : pct(v), L = [];
     L.push(`Resumen de mi cartera a ${when(Date.parse(pp.today))} (sin importes).`, `Objetivo de renta fija: ${set.targetRF} %. Ahora: ${pct(C.splitContribution(D.L.b, 0, 0).now)}. Límite por acción: ${num(set.maxStock)} %.`, '');
-    L.push('Posiciones (peso | ganancia latente | TIR anual | TIR del índice con los mismos flujos | parte del riesgo | TER):');
+    L.push('Posiciones (peso | ganancia latente | TIR anual | TIR de la referencia con los mismos flujos | parte del riesgo | TER):');
     A.open.forEach(p => { const v = A.vs.find(x => x.q.i === p.i), r = R && R.L.find(x => x.p.i === p.i); L.push(`- ${p.s.n} [${mainPort(p)}]: ${f(p.value / A.T)} | ${f(p.gainPct)} | ${f(p.irr)} | ${v && v.ok ? f(v.theirs) : 's/d'} | ${r ? f(r.share) : 's/d'} | ${terOf(p.s) ? pct(terOf(p.s), 2) : 's/d'}`); });
-    L.push('', b ? `Índice usado: ${b.n}.` : 'Sin índice de referencia.', 'Rentabilidad anual a 1, 3 y 5 años:'); [...A.ports.map(p => [p.n, p.s.r]), ['Total', A.all.r], ...(b ? [[b.n, A.br]] : [])].forEach(([n, r]) => L.push(`- ${n}: ${[12, 36, 60].map(k => f(AN.trailing(A.B, r, k))).join(' | ')}`));
+    L.push('', b ? `Referencia usada: ${b.n}${b.own ? ' (un fondo mío, no un índice)' : ''}.` : 'Sin referencia.', 'Rentabilidad anual a 1, 3 y 5 años:'); [...A.ports.map(p => [p.n, p.s.r]), ['Total', A.all.r], ...(b ? [[b.n, A.br]] : [])].forEach(([n, r]) => L.push(`- ${n}: ${[12, 36, 60].map(k => f(AN.trailing(A.B, r, k))).join(' | ')}`));
     if (R) { L.push('', `Volatilidad anual: ${pct(R.vol)}. Mayor caída en ${R.months} meses: ${pct(R.dd)}.`); if (R.pairs.length) L.push('Pares más correlacionados: ' + R.pairs.slice(0, 4).map(x => `${x.a.p.s.n} / ${x.b.p.s.n} (${N2.format(x.c)})`).join('; ') + '.'); }
     A.crises.forEach(c => L.push(`${c.n}: ${spct(c.r)} con la cartera de hoy.`));
     const w = document.createElement('div'); L.push('', 'Avisos de la app:'); watch(A).forEach(x => { w.innerHTML = x.t + '. ' + x.d; const t = w.textContent; L.push('- ' + (/€/.test(t) ? t.replace(/[\d.•]+\s€/g, '(importe)') : t)); });
@@ -511,7 +521,7 @@
       <section class="card"><h2>Tus supuestos</h2><div class="fields">${fld('Rentabilidad anual', 'ret', set.ret, '%', .5, 'max="20"')}${fld('Inflación', 'infl', set.infl, '%', .5, 'max="15"')}${fld('Ahorro al mes', 'save', D.monthly, '€', 100)}${fld('Objetivo', 'goal', D.goal, '€', 10000)}</div>
         ${set.save !== null || set.goal ? '<button class="link" data-act="auto">Volver a calcularlos con mis datos</button>' : '<p class="small soft" style="margin-top:12px">El ahorro es tu media de 12 meses y el objetivo, 25 veces tu gasto anual (regla del 4 %).</p>'}</section>
       <section class="card"><h2>Probabilidad de haber llegado</h2><ul class="rows">${[5, 10, 15, 20].map(n => `<li><div class="row"><span>En ${n} años <span class="soft">(${L.y + n})</span></span><b>${pct(mc.prob[n * 12], 0)}</b><span class="track"><i style="width:${mc.prob[n * 12] * 100}%"></i></span></div></li>`).join('')}</ul></section>
-      <section class="card wide"><h2>Cómo puede evolucionar en 20 años</h2><p class="small soft">2.0 simulaciones en euros de hoy, con las subidas y bajadas que ha tenido tu cartera desde ${D.S[0].y} (${pct(D.vol * Math.sqrt(12))} de volatilidad anual).</p>
+      <section class="card wide"><h2>Cómo puede evolucionar en 20 años</h2><p class="small soft">2.000 simulaciones en euros de hoy, con las subidas y bajadas que ha tenido tu cartera desde ${D.S[0].y} (${pct(D.vol * Math.sqrt(12))} de volatilidad anual).</p>
         <div class="chart tall"><canvas id="c-mc" role="img" aria-label="Abanico de proyecciones a 20 años"></canvas></div>
         <div class="scroll"><table class="fit"><thead><tr><th>Dentro de</th><th>Si va mal</th><th>Mediana</th><th>Si va bien</th></tr></thead><tbody>${[5, 10, 20].map(n => `<tr><td>${n} años</td><td>${eur(mc.bands[0][n * 12])}</td><td><b>${eur(mc.bands[2][n * 12])}</b></td><td>${eur(mc.bands[4][n * 12])}</td></tr>`).join('')}</tbody></table></div>
         <p class="small soft" style="margin-top:10px">«Si va mal» y «si va bien» dejan fuera el 5 % peor y el 5 % mejor. Supone que inviertes todo lo que ahorras y que las cuentas mantienen su valor. No es una predicción ni un consejo de inversión.</p></section>
@@ -748,7 +758,7 @@
   };
   document.addEventListener('click', e => {
     if (e.target === sheet) return sheet.close();
-    const b = e.target.closest('button,tr[data-ym]'); if (!b) return; const d = b.dataset;
+    const b = e.target.closest('button,a[data-pos],tr[data-ym]'); if (!b) return; if (b.tagName === 'A') e.preventDefault(); const d = b.dataset;
     if (d.key) { press(d.key); return; }
     if (d.act) ACT[d.act]();
     else if (d.after) { K.setAfter(+d.after); $$('[data-after]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
