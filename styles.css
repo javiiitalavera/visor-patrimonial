@@ -149,6 +149,13 @@ summary::after{content:"";width:9px;height:9px;border:solid var(--soft);border-w
 .steps{margin:14px 0 18px;padding-left:22px}.steps li{padding:4px 0}
 .pass{width:100%;min-height:50px;font-size:17px;border:0;border-radius:12px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line);padding:0 14px;margin:14px 0}
 
+/* Análisis */
+.watch{list-style:none;margin:12px 0 0;padding:0}.watch li{padding:12px 0;border-top:1px solid var(--line)}.watch li:first-child{border-top:0}
+.watch b{display:block;margin-bottom:2px}.watch p{color:var(--soft);font-size:15px}
+.track i.down{background:var(--Fijos)}
+tr.on td{background:var(--bg)}
+.lead{font-size:17px;margin-top:10px}
+
 /* Bloqueo */
 .lock,.veil{position:fixed;inset:0;background-color:var(--navy);color:#fff;z-index:50}.veil{z-index:70}
 .lock{display:grid;place-items:center;overflow:auto;padding:calc(16px + var(--sat)) 24px calc(16px + var(--sab))}

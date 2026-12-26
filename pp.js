@@ -1,4 +1,4 @@
-/* Visor Patrimonial v4.2 — lector de Portfolio Performance.
+/* Visor Patrimonial v4.3 — lector de Portfolio Performance.
  * Admite todos sus formatos: XML, XML con id, .portfolio (binario o XML comprimido) y los dos con contraseña.
  * read() devuelve el contenido tal cual; compact() lo pasa a euros y lo reduce a lo que usa la app. */
 (function (root) {
@@ -91,7 +91,7 @@
     }));
     A.forEach((a, i) => list(a, 'transactions').forEach(t => { const x = kid(t, 'crossEntry'), f = x && kid(x, 'portfolio'); tx.push({ ...base(t), type: 'A_' + txt(t, 'type'), acc: i, pf: f ? pIx.get(f) ?? null : null }); }));
     const taxonomies = list(top, 'taxonomies').map(t => {
-      const nodes = []; const walk = (c, parent) => { const n = nodes.push({ name: txt(c, 'name'), color: txt(c, 'color'), parent, as: list(c, 'assignments').map(a => { const v = kid(a, 'investmentVehicle'); return { sec: sIx.get(v) ?? null, acc: aIx.get(v) ?? null, w: int(a, 'weight') / 10000 }; }) }) - 1; list(c, 'children').forEach(k => walk(k, n)); };
+      const nodes = []; const walk = (c, parent) => { const n = nodes.push({ name: txt(c, 'name'), color: txt(c, 'color'), goal: int(c, 'weight') / 10000, parent, as: list(c, 'assignments').map(a => { const v = kid(a, 'investmentVehicle'); return { sec: sIx.get(v) ?? null, acc: aIx.get(v) ?? null, w: int(a, 'weight') / 10000 }; }) }) - 1; list(c, 'children').forEach(k => walk(k, n)); };
       const r = kid(t, 'root'); if (r) walk(r, null); return { name: txt(t, 'name'), nodes };
     });
     return { version: V, base: txt(top, 'baseCurrency') || 'EUR', securities, accounts: A.map(a => ({ name: txt(a, 'name'), cur: txt(a, 'currencyCode'), retired: txt(a, 'isRetired') === 'true' })), portfolios: F.map(p => ({ name: txt(p, 'name'), retired: txt(p, 'isRetired') === 'true' })), tx, taxonomies };
@@ -129,7 +129,7 @@
     });
     const taxonomies = all(C, 8).map(fields).map(t => {
       const c = all(t, 5).map(fields), ids = c.map(x => str(x, 1));
-      return { name: str(t, 2), nodes: c.map(x => ({ name: str(x, 3), color: str(x, 5), parent: x[2] ? ids.indexOf(str(x, 2)) : null, as: all(x, 9).map(fields).map(a => ({ sec: sIx[str(a, 1)] ?? null, acc: aIx[str(a, 1)] ?? null, w: num(a, 2) / 10000 })) })) };
+      return { name: str(t, 2), nodes: c.map(x => ({ name: str(x, 3), color: str(x, 5), goal: num(x, 6) / 10000, parent: x[2] ? ids.indexOf(str(x, 2)) : null, as: all(x, 9).map(fields).map(a => ({ sec: sIx[str(a, 1)] ?? null, acc: aIx[str(a, 1)] ?? null, w: num(a, 2) / 10000 })) })) };
     });
     return { version: num(C, 1), base: str(C, 12) || 'EUR', securities, accounts: A.map(a => ({ name: str(a, 2), cur: str(a, 3), retired: !!num(a, 5) })), portfolios: F.map(p => ({ name: str(p, 2), retired: !!num(p, 4) })), tx, taxonomies };
   }
@@ -185,7 +185,7 @@
     const order = t => /^(BUY|DELIVERY_INBOUND)$/.test(t.t) ? 1 : t.t === 'TRANSFER' ? 2 : 3, hour = t => t.d.slice(11) && t.d.slice(11) !== '00:00';
     tx.sort((a, b) => D(a.d) !== D(b.d) ? (a.d < b.d ? -1 : 1) : hour(a) && hour(b) ? (a.d < b.d ? -1 : a.d > b.d ? 1 : 0) : order(a) - order(b));
     return { v: 1, base: r.base, today, months, sec, tx, ports: r.portfolios.map(p => p.name), accts: r.accounts.map((a, i) => ({ n: a.name, cur: a.cur, bal: bal[i] })), missing: [...fx.missing], local: [...fx.local],
-      tax: r.taxonomies.map(t => ({ n: t.name, c: t.nodes.map(c => ({ n: c.name, k: c.color, p: c.parent, a: c.as.filter(x => x.sec !== null && map[x.sec] !== undefined && x.w > 0).map(x => [map[x.sec], x.w]) })) })) };
+      tax: r.taxonomies.map(t => ({ n: t.name, c: t.nodes.map(c => ({ n: c.name, k: c.color, g: c.goal, p: c.parent, a: c.as.filter(x => x.sec !== null && map[x.sec] !== undefined && x.w > 0).map(x => [map[x.sec], x.w]) })) })) };
   }
 
   /* ── Posiciones ── */
@@ -226,5 +226,5 @@
     const out = m.ports.map(() => 0); for (const id in q) { const [f, s] = id.split('|'); if (out[f] !== undefined && Math.abs(q[id]) > 1e-7) out[f] += q[id] * (m.sec[s].h[k] || 0); }
     return out;
   }
-  root.VisorPP = { detect, read, needs, fetchRates, compact, positions, portfolioValues };
+  root.VisorPP = { detect, read, needs, fetchRates, compact, positions, portfolioValues, irr };
 })(typeof window !== 'undefined' ? window : globalThis);
