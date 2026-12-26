@@ -1,0 +1,123 @@
+/* Visor Patrimonial v4 — cálculos. Sin acceso a la pantalla: solo números. */
+(function (root) {
+  'use strict';
+  const CLASES = ['RV', 'RF', 'Oro', 'Cash', 'Fijos'];
+  const sum = a => a.reduce((x, y) => x + y, 0);
+  const P = () => root.VisorParser;
+
+  const ymNow = (d = new Date()) => d.getFullYear() * 100 + d.getMonth() + 1;
+  const hasData = m => m.pat !== 0 && (m.ing !== 0 || m.gas !== 0) && m.inv !== 0;
+
+  /** Mes cerrado = ya ha terminado, tiene datos y tiene rentabilidad anotada. */
+  function split(model, today = new Date()) {
+    const lim = ymNow(today), withData = model.months.filter(hasData);
+    let last = -1;
+    withData.forEach((m, i) => { if (m.y * 100 + m.m < lim && m.rent !== null) last = i; });
+    return { closed: withData.slice(0, last + 1), open: withData.slice(last + 1) };
+  }
+
+  const classOf = (label, map) => (map && map[label]) || P().autoClass(label) || 'Fijos';
+
+  /** Reparto por clases. En 2019–2020 «Fondos» mezclaba RV y RF: se separa con la fila «% RF». */
+  function breakdown(m, map) {
+    const o = { RV: 0, RF: 0, Oro: 0, Cash: 0, Fijos: 0 };
+    for (const k in m.assets) o[classOf(k, map)] += m.assets[k];
+    if (m.assets['Fondos'] !== undefined && m.assets['Fondos RF'] === undefined && m.pRF && !(map && map['Fondos'])) {
+      const rf = Math.min(Math.round(m.pRF * m.pat), m.assets['Fondos']); o.RV -= rf; o.RF += rf;
+    }
+    return o;
+  }
+  const invested = b => b.RV + b.RF + b.Oro;
+
+  /** Series derivadas de los meses cerrados. */
+  function series(closed, model, map) {
+    const prevYear = (model.annual || []).find(a => a.y === closed[0].y - 1);
+    let prev = prevYear && prevYear.inv ? prevYear.inv : 0, idx = 1, peak = 1, peakP = 0;
+    return closed.map((m, i) => {
+      // Dietz: la aportación del mes cuenta como si entrara a mitad de mes.
+      // El flujo se deduce de los saldos, porque a veces mueves dinero entre cuentas e inversión sin anotarlo.
+      const flujo = prev > 0 ? m.inv - prev - m.rent : m.flow, base = prev + flujo / 2, r = base > 0 ? m.rent / base : 0;
+      idx *= 1 + r; peak = Math.max(peak, idx); peakP = Math.max(peakP, m.pat);
+      const before = i ? closed[i - 1].pat : (prevYear && prevYear.pat) || null;
+      const s = { ...m, i, r, idx, dd: idx / peak - 1, ddP: m.pat / peakP - 1, prevInv: prev, flujo, delta: before === null ? null : m.pat - before, b: breakdown(m, map) };
+      prev = m.inv; return s;
+    });
+  }
+
+  const twr = a => a.reduce((x, s) => x * (1 + s.r), 1) - 1;
+  const annualize = (t, months) => Math.pow(1 + t, 12 / months) - 1;
+
+  /** TIR anual (ponderada por dinero). */
+  function irr(S) {
+    const n = S.length; if (!n || S[0].prevInv <= 0) return null;
+    const f = q => { let v = S[0].prevInv * Math.pow(q, n); S.forEach((s, i) => { v += s.flujo * Math.pow(q, n - i - 0.5); }); return v - S[n - 1].inv; };
+    let lo = 0.9, hi = 1.1; if (f(lo) * f(hi) > 0) return null;
+    for (let k = 0; k < 80; k++) { const mid = (lo + hi) / 2; if (f(mid) > 0) hi = mid; else lo = mid; }
+    return Math.pow((lo + hi) / 2, 12) - 1;
+  }
+
+  function vol(S) {
+    if (S.length < 6) return 0.035;
+    const r = S.map(s => s.r), mu = sum(r) / r.length;
+    return Math.sqrt(sum(r.map(x => (x - mu) ** 2)) / (r.length - 1));
+  }
+
+  function byYear(S, model) {
+    const out = {};
+    (model.annual || []).forEach(a => { if (S[0] && a.y < S[0].y) out[a.y] = { y: a.y, ing: a.ing, gas: a.gas, aho: a.aho, flow: a.flow, rent: a.rent, pat: a.pat, inv: a.inv, r: null, n: 12 }; });
+    S.forEach(s => {
+      const o = out[s.y] || (out[s.y] = { y: s.y, ing: 0, gas: 0, aho: 0, flow: 0, rent: 0, dep: 0, g: 1, n: 0, ingCat: {}, gasCat: {} });
+      ['ing', 'gas', 'aho', 'flow', 'rent', 'dep'].forEach(k => o[k] += s[k]); o.g *= 1 + s.r; o.r = o.g - 1; o.n++; o.pat = s.pat; o.inv = s.inv;
+      for (const k in s.gasCat) o.gasCat[k] = (o.gasCat[k] || 0) + s.gasCat[k];
+      for (const k in s.ingCat) o.ingCat[k] = (o.ingCat[k] || 0) + s.ingCat[k];
+    });
+    const L = Object.values(out).sort((a, b) => a.y - b.y);
+    L.forEach((o, i) => { const p = L[i - 1]; o.delta = p && p.pat && o.pat ? o.pat - p.pat : null; });
+    return L;
+  }
+
+  /** Reparto de una aportación para acercarse al objetivo de renta fija, sin vender nada. */
+  function splitContribution(b, amount, targetRF) {
+    const I = invested(b), want = targetRF * (I + amount) - b.RF, rf = Math.min(Math.max(want, 0), amount), rv = amount - rf;
+    return { rf, rv, now: I ? b.RF / I : 0, after: I + amount ? (b.RF + rf) / (I + amount) : 0, gap: targetRF * (I + amount) - (b.RF + rf) };
+  }
+
+  function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  /** Montecarlo en euros de hoy. Solo lo invertido sube y baja; las cuentas se mantienen y los vehículos no entran.
+   *  `real` es la rentabilidad anual por encima de la inflación (la de la trayectoria mediana sin aportaciones). */
+  function monteCarlo({ inv, cash, monthly, real, vol, years, goal, iter = 2000 }) {
+    const N = years * 12, mu = Math.log(1 + real) / 12, rand = rng(20260101), cur = new Float64Array(iter).fill(inv), hit = new Int32Array(iter).fill(-1);
+    let spare = null;
+    const z = () => { if (spare !== null) { const s = spare; spare = null; return s; } const u = Math.sqrt(-2 * Math.log(1 - rand())), a = 2 * Math.PI * rand(); spare = u * Math.sin(a); return u * Math.cos(a); };
+    const Q = [0.05, 0.25, 0.5, 0.75, 0.95], bands = Q.map(() => [inv + cash]), prob = [inv + cash >= goal ? 1 : 0]; let hits = 0;
+    for (let k = 0; k < iter; k++) if (inv + cash >= goal) { hit[k] = 0; hits++; }
+    for (let t = 1; t <= N; t++) {
+      for (let k = 0; k < iter; k++) {
+        cur[k] = Math.max(0, cur[k] * Math.exp(mu + vol * z()) + monthly);
+        if (hit[k] < 0 && cur[k] + cash >= goal) { hit[k] = t; hits++; }
+      }
+      const o = Float64Array.from(cur).sort(); Q.forEach((q, j) => bands[j].push(o[Math.floor(q * (iter - 1))] + cash)); prob.push(hits / iter);
+    }
+    return { bands, prob, median: prob.findIndex(p => p >= 0.5) };
+  }
+
+  /** Descuadres del propio Excel. */
+  function review(model, closed, open, map) {
+    const out = [], add = (m, t, d) => out.push({ ym: m.ym, t, d });
+    closed.concat(open).forEach((m, i, L) => {
+      const isOpen = i >= closed.length, recent = i >= closed.length - 12; // el detalle por banco y la rentabilidad, solo el último año
+      if (Math.abs(m.pat - m.sum) >= 5) add(m, 'Patrimonio y suma de activos no coinciden', { a: ['Resumen', m.pat], b: ['Suma', m.sum] });
+      if (Math.abs(m.aho - (m.ing - m.gas)) >= 5) add(m, 'El ahorro no es ingresos menos gastos', { a: ['Ahorro', m.aho], b: ['Ingresos − gastos', m.ing - m.gas] });
+      const p = L[i - 1];
+      if (recent && p && m.rent !== null) { const calc = m.inv - p.inv - m.flow; if (Math.abs(calc - m.rent) >= 100) add(m, 'La rentabilidad no cuadra con lo invertido', { a: ['Anotada', m.rent], b: ['Según saldos', calc] }); }
+      const cu = m.assets['Cuentas'];
+      if (recent && cu !== undefined && m.acctTotal !== null && Math.abs(cu - m.acctTotal) >= 50) add(m, '«Cuentas» no coincide con el detalle por banco' + (isOpen ? ' (mes en curso)' : ''), { a: ['Cuentas', cu], b: ['Detalle', m.acctTotal] });
+    });
+    const seen = new Set(); model.months.forEach(m => Object.keys(m.assets).forEach(k => seen.add(k)));
+    const unknown = [...seen].filter(k => !P().autoClass(k) && !(map && map[k]));
+    return { items: out.reverse(), unknown };
+  }
+
+  root.VisorCalc = { CLASES, sum, split, classOf, breakdown, invested, series, twr, annualize, irr, vol, byYear, splitContribution, monteCarlo, review };
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -1,789 +1,415 @@
-/**
- * VISOR PATRIMONIAL v3.7
- * Añade pestaña "Desglose de Cartera" con:
- *  - Mapeador de etiquetas configurable (persistido en localStorage)
- *  - Área apilada histórica: Cash / RF / RV / Fijos
- *  - Donut de composición actual
- *  - Deuda Ocean restada automáticamente al activo bruto
- */
-
+/* Visor Patrimonial v4 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
-    'use strict';
+  'use strict';
+  const C = window.VisorCalc, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
+  const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const NOMBRE = { RV: 'Renta variable', RF: 'Renta fija', Oro: 'Oro', Cash: 'Cuentas', Fijos: 'Vehículos y otros' };
+  const LS_DATA = 'visor_v4_datos', LS_SET = 'visor_v4_ajustes';
 
-    // ── 1. MAPA DE CATEGORÍAS (configurable, persiste en localStorage) ──────
-    // Bump key cuando cambie DEFAULT_CATMAP para invalidar localStorage antiguo
-    const LS_CATMAP = 'visorCatMap_v2';
-    const DEFAULT_CATMAP = {
-        RV:    ['fondos rv','acciones ib (rv)','pp (rv)','fondos','pp','acciones'],
-        RF:    ['fondos rf','ib (rf)'],
-        Cash:  ['cuentas','efectivo','caixa'],
-        // "deuda ocean" es negativo en el Excel -> incluirlo aqui reduce el total de Fijos
-        Fijos: ['x3','ocean','deuda ocean']
-    };
+  /* ── Estado ── */
+  const DEF = { tab: 'inicio', theme: 'auto', hide: false, map: {}, noLiquid: ['Mintos'], liquid: 10000, targetRF: 15, contrib: 2000, ret: 6, infl: 2, save: null, goal: null, heroRange: '36', range: '36', from: null, to: null, roll: 12, comp: 'eur' };
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+  let set = { ...DEF, ...(read(LS_SET) || {}) }, model = null, D = null, charts = [], catYear = null;
+  const save = () => write(LS_SET, set);
 
-    function loadCatMap() {
-        try {
-            const raw = localStorage.getItem(LS_CATMAP);
-            if (raw) {
-                const saved = JSON.parse(raw);
-                // Merge: respeta customizaciones del usuario pero garantiza todas las clases
-                const merged = JSON.parse(JSON.stringify(DEFAULT_CATMAP));
-                for (const cls of Object.keys(merged)) {
-                    if (saved[cls] && saved[cls].length) merged[cls] = saved[cls];
-                }
-                return merged;
-            }
-        } catch(e) {}
-        return JSON.parse(JSON.stringify(DEFAULT_CATMAP));
-    }
-    function saveCatMap(map) {
-        try { localStorage.setItem(LS_CATMAP, JSON.stringify(map)); } catch(e) {}
-    }
-    // Persiste el mapa migrado inmediatamente (invalida versiones antiguas)
-    let catMap = loadCatMap();
-    saveCatMap(catMap);
+  /* ── Formato ── */
+  const nf = (d = 0) => new Intl.NumberFormat('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: 'always' });
+  const N0 = nf(0), N1 = nf(1), N2 = nf(2), minus = s => s.replace('-', '−').replace(/^−0(,0+)?$/, m => m.slice(1));
+  const eur = v => v === null || v === undefined ? '—' : set.hide ? '••••\u00a0€' : minus(N0.format(Math.round(v))) + '\u00a0€';
+  const sgn = v => (Math.round(v) > 0 && !set.hide ? '+' : '') + eur(v);
+  const pct = (v, d = 1) => v === null || v === undefined || !isFinite(v) ? '—' : minus((d === 2 ? N2 : d ? N1 : N0).format(v * 100)) + '\u00a0%';
+  const spct = (v, d = 1) => (v > 0 ? '+' : '') + pct(v, d);
+  const tone = v => Math.round(v) > 0 ? 'pos' : Math.round(v) < 0 ? 'neg' : '';
+  const axis = v => set.hide ? '' : Math.abs(v) >= 1e6 ? minus(N1.format(v / 1e6)) + ' M' : Math.abs(v) >= 1000 ? minus(N0.format(v / 1000)) + 'k' : minus(N0.format(v));
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const cap = s => s[0].toUpperCase() + s.slice(1);
+  const mName = (m, y = true) => MES[m.m - 1] + (y ? ' de ' + m.y : '');
+  const mShort = ym => MES[+ym.slice(5) - 1].slice(0, 3) + ' ' + ym.slice(2, 4);
+  const addMonths = (m, n) => { const d = new Date(m.y, m.m - 1 + n, 1); return { y: d.getFullYear(), m: d.getMonth() + 1 }; };
+  const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const dot = c => `<i class="dot" style="background:var(--${c})"></i>`;
+  const seg = (key, opts, cls = '') => `<div class="seg ${cls}" role="group">${opts.map(([v, t]) => `<button data-set="${key}" data-v="${v}" aria-pressed="${String(set[key]) === String(v)}">${t}</button>`).join('')}</div>`;
 
-    // Colores por clase
-    const CAT_COLORS = {
-        RV:    { border: '#00ffaa', bg: 'rgba(0,255,170,0.75)' },
-        RF:    { border: '#58a6ff', bg: 'rgba(88,166,255,0.75)' },
-        Cash:  { border: '#ffcc00', bg: 'rgba(255,204,0,0.75)' },
-        Fijos: { border: '#ffb86c', bg: 'rgba(255,184,108,0.75)' }
-    };
+  /* ── Datos derivados ── */
+  function derive() {
+    const { closed, open } = C.split(model);
+    if (!closed.length) return null;
+    const S = C.series(closed, model, set.map), L = S.at(-1), l12 = S.slice(-12), k = l12.length;
+    const gas12 = C.sum(l12.map(s => s.gas)), aho12 = C.sum(l12.map(s => s.aho)), ing12 = C.sum(l12.map(s => s.ing));
+    const inv = C.invested(L.b), cash = L.b.Cash, fin = inv + cash;
+    const goal = set.goal || Math.round(gas12 / k * 12 * 25), monthly = set.save ?? Math.round(aho12 / k);
+    const real = (1 + set.ret / 100) / (1 + set.infl / 100) - 1;
+    const acc = Object.entries(L.accts), noLiq = C.sum(acc.filter(([n]) => set.noLiquid.includes(n)).map(([, v]) => v));
+    return { S, L, open, l12, k, gas12, aho12, ing12, inv, cash, fin, goal, monthly, real, vol: C.vol(S), years: C.byYear(S, model), liquid: cash - noLiq, noLiq,
+      rent12: C.sum(l12.map(s => s.rent)), r12: C.twr(l12), rev: C.review(model, closed, open, set.map) };
+  }
 
-    // ── 2. ESTADO ────────────────────────────────────────────────────────────
-    let state = {
-        labels: [], nw: [], inv: [], saved: [],
-        inc: [], expenses: [], rinv: [],
-        drawdown: [], drawdownInv: [],
-        // arrays de desglose: cada elemento es {RV, RF, Cash, Fijos} para ese mes
-        breakdown: [],
-        through: '', vol: 0.02, peak: 0, peakInv: 0
-    };
-    let charts = {};
-
-    const MONTHLY_RATE_6 = Math.pow(1.06, 1/12) - 1;
-    const MONTHLY_RATE_7 = Math.pow(1.07, 1/12) - 1;
-    const MONTHLY_RATE_8 = Math.pow(1.08, 1/12) - 1;
-    let ui = { rangePreset: 'all', rangeFrom: null, rangeTo: null, rollingWindow: 12 };
-
-    // ── 3. UTILIDADES ────────────────────────────────────────────────────────
-    const log = (msg) => {
-        const el = document.getElementById('debug-log');
-        if (el) el.innerText = '[' + new Date().toLocaleTimeString() + '] ' + msg;
-        console.log(msg);
-    };
-    const pad2 = (n) => String(n).padStart(2, '0');
-    const cleanValue = (val) => {
-        if (typeof val === 'number') return val;
-        const s = String(val ?? '').trim();
-        if (!s || s === '-' || s.startsWith('#')) return 0;
-        let t = s;
-        if (t.includes('.') && t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
-        else t = t.replace(',', '.');
-        const n = parseFloat(t.replace(/[^-0-9.]/g, ''));
-        return isNaN(n) ? 0 : n;
-    };
-    const formatEuro = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
-    const normalRand = () => {
-        let u = 0, v = 0;
-        while (!u) u = Math.random();
-        while (!v) v = Math.random();
-        return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-    };
-
-    // ── 4. DETECCIÓN DE FILAS POR ETIQUETA ──────────────────────────────────
-    function findRow(aoa, labels, occurrence) {
-        occurrence = occurrence || 1;
-        const targets = labels.map(l => l.toLowerCase().trim());
-        let count = 0;
-        for (let r = 0; r < aoa.length; r++) {
-            const cell = String(aoa[r] && aoa[r][0] != null ? aoa[r][0] : '').toLowerCase().trim();
-            if (targets.indexOf(cell) !== -1) { count++; if (count === occurrence) return r; }
+  /* ── Gráficos ── */
+  const killCharts = () => { charts.forEach(c => c.destroy()); charts = []; };
+  function chart(id, type, labels, datasets, o = {}) {
+    const el = document.getElementById(id); if (!el || !window.Chart) return;
+    const ink = css('--ink'), soft = css('--soft'), line = css('--line'), fmt = o.fmt || eur;
+    Chart.defaults.font.family = 'Figtree, system-ui, sans-serif'; Chart.defaults.font.size = 12.5;
+    const ch = new Chart(el, {
+      type, data: { labels, datasets },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+        onClick: o.months ? (e, a) => { if (a.length) openMonth(o.months[a[0].index].ym); } : undefined,
+        plugins: {
+          legend: { display: false },
+          tooltip: { backgroundColor: ink, titleColor: css('--bg'), bodyColor: css('--bg'), footerColor: css('--bg'), padding: 11, cornerRadius: 10, boxWidth: 9, boxHeight: 9, boxPadding: 5, usePointStyle: false,
+            filter: i => !i.dataset.noTip, callbacks: { label: c => ` ${c.dataset.label}: ${fmt(c.parsed.y)}`, footer: o.footer } }
+        },
+        scales: {
+          x: { stacked: !!o.stacked, grid: { display: false }, border: { color: line }, ticks: { color: soft, maxRotation: 0, autoSkipPadding: 18, ...(o.xt || {}) } },
+          y: { stacked: !!o.stacked, beginAtZero: o.zero !== false, grid: { color: line }, border: { display: false }, ticks: { color: soft, maxTicksLimit: 6, callback: v => (o.ax || axis)(v) }, ...(o.y || {}) }
         }
-        return -1;
-    }
-    function rowScore(aoa, r) {
-        let s = 0;
-        for (let c = 1; c <= 12; c++) { if (cleanValue(aoa[r] && aoa[r][c]) !== 0) s++; }
-        return s;
-    }
-    function findNWRow(aoa, yearNum) {
-        for (let r = 0; r < aoa.length; r++) {
-            if (aoa[r] && (aoa[r][0] == yearNum)) return r;
-        }
-        for (let r = 0; r < Math.min(15, aoa.length); r++) {
-            if (String(aoa[r] && aoa[r][0] ? aoa[r][0] : '').toLowerCase().trim() === 'patrimonio') return r;
-        }
-        let best = 10, bestS = 0;
-        for (let r = 8; r <= 14; r++) { const s = rowScore(aoa, r); if (s > bestS) { bestS = s; best = r; } }
-        return best;
-    }
-    function findInvRow(aoa) {
-        const r = findRow(aoa, ['total invertido','invertido total','total inv.','total inv']);
-        if (r !== -1) return r;
-        let best = 30, bestS = 0;
-        for (let rr = 20; rr < Math.min(aoa.length, 55); rr++) {
-            const s = rowScore(aoa, rr); if (s > bestS) { bestS = s; best = rr; }
-        }
-        return best;
-    }
-
-    /**
-     * Extrae el desglose por clase de activo para una columna (mes) dada.
-     * Mapea etiquetas del Excel a RV/RF/Cash/Fijos según catMap.
-     * Los valores negativos (ej: "Deuda Ocean" = -500 en el Excel) se suman
-     * directamente — no se filtran ni se tratan de forma especial.
-     * Para incluir "Deuda Ocean" en Fijos, añádela al catMap de Fijos
-     * (ya está por defecto como "deuda ocean").
-     */
-    function extractBreakdown(aoa, col) {
-        // Construir mapa etiqueta→valor para este mes (incluyendo negativos)
-        const rowValues = {};
-        for (let r = 0; r < aoa.length; r++) {
-            const label = String(aoa[r] && aoa[r][0] != null ? aoa[r][0] : '').trim();
-            if (!label || label === 'None') continue;
-            const val = cleanValue(aoa[r][col]);
-            if (val === 0) continue; // ignorar celdas vacías
-            rowValues[label.toLowerCase()] = (rowValues[label.toLowerCase()] || 0) + val;
-        }
-
-        // Sumar por clase según catMap — sin filtrar negativos
-        const result = { RV: 0, RF: 0, Cash: 0, Fijos: 0 };
-        for (const [cls, labels] of Object.entries(catMap)) {
-            for (const lbl of labels) {
-                const v = rowValues[lbl.toLowerCase()];
-                if (v !== undefined) result[cls] += v; // suma directa, negativos incluidos
-            }
-        }
-
-        return result;
-    }
-
-    // ── 5. LECTURA EXCEL ────────────────────────────────────────────────────
-    async function handleFileUpload(e) {
-        const file = e.target.files[0];
-        if (!file) return;
-        log('Procesando: ' + file.name + '…');
-        try {
-            const buffer = await file.arrayBuffer();
-            const workbook = XLSX.read(buffer, { type: 'array' });
-            state = { labels: [], nw: [], inv: [], saved: [], inc: [], expenses: [], rinv: [],
-                      drawdown: [], drawdownInv: [], breakdown: [],
-                      through: '', vol: 0.02, peak: 0, peakInv: 0 };
-            let cumulativeSave = 0;
-
-            const now = new Date();
-            const lastCompleted = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-            const lastCompletedYM = lastCompleted.getFullYear() * 100 + (lastCompleted.getMonth() + 1);
-            state.through = lastCompleted.getFullYear() + '-' + pad2(lastCompleted.getMonth() + 1);
-
-            const yearSheets = workbook.SheetNames
-                .filter(n => /^\d{4}$/.test(n.trim()))
-                .sort((a, b) => parseInt(a) - parseInt(b));
-            if (!yearSheets.length) throw new Error('No se encontraron pestañas con formato año.');
-
-            yearSheets.forEach(yearStr => {
-                const yearNum = parseInt(yearStr);
-                const aoa = XLSX.utils.sheet_to_json(workbook.Sheets[yearStr], { header: 1 });
-
-                const ROW_INC  = findRow(aoa, ['ingresos'], 1);
-                const ROW_OUT  = findRow(aoa, ['gastos'], 1);
-                const ROW_SAVE = findRow(aoa, ['ahorro'], 1);
-                const ROW_RINV = findRow(aoa, ['rentab inv','rentabilidad inv','rentab. inv','rend inv','rentabilidad inversión','rinv'], 1);
-                const ROW_NW   = findNWRow(aoa, yearNum);
-                const ROW_INV  = findInvRow(aoa);
-
-                if (ROW_INC === -1 || ROW_OUT === -1 || ROW_SAVE === -1) { log('Aviso: hoja ' + yearStr + ' omitida.'); return; }
-
-                for (let col = 1; col <= 12; col++) {
-                    if (yearNum * 100 + col > lastCompletedYM) continue;
-                    const valNW = ROW_NW !== -1 ? cleanValue(aoa[ROW_NW] && aoa[ROW_NW][col]) : 0;
-                    if (valNW === 0 && state.nw.length === 0) continue;
-
-                    state.labels.push(yearStr + '-' + pad2(col));
-                    state.nw.push(valNW);
-                    const valInv = ROW_INV !== -1 ? cleanValue(aoa[ROW_INV] && aoa[ROW_INV][col]) : 0;
-                    state.inv.push(valInv);
-                    state.inc.push(cleanValue(aoa[ROW_INC] && aoa[ROW_INC][col]));
-                    state.expenses.push(cleanValue(aoa[ROW_OUT] && aoa[ROW_OUT][col]));
-                    state.rinv.push(ROW_RINV !== -1 ? cleanValue(aoa[ROW_RINV] && aoa[ROW_RINV][col]) : 0);
-                    const monthlySave = cleanValue(aoa[ROW_SAVE] && aoa[ROW_SAVE][col]);
-                    cumulativeSave += monthlySave;
-                    state.saved.push(cumulativeSave);
-                    if (valNW > state.peak) state.peak = valNW;
-                    state.drawdown.push(state.peak > 0 ? ((valNW - state.peak) / state.peak) * 100 : 0);
-                    if (valInv > state.peakInv) state.peakInv = valInv;
-                    state.drawdownInv.push(state.peakInv > 0 ? ((valInv - state.peakInv) / state.peakInv) * 100 : 0);
-
-                    // Desglose por clase de activo
-                    state.breakdown.push(extractBreakdown(aoa, col));
-                }
-            });
-
-            if (!state.nw.length) throw new Error('No se encontraron datos.');
-            calcVol();
-            saveLS();
-            updateDashboardUI();
-            log('Sincronización completa — ' + state.labels.length + ' meses.');
-        } catch (err) {
-            log('Error: ' + err.message);
-            alert('Error al procesar el Excel:\n' + err.message);
-        }
-    }
-
-    // ── 6. PERSISTENCIA ─────────────────────────────────────────────────────
-    const LS_KEY = 'visorPatrimonial_v37';
-    function saveLS() { try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch(e) {} }
-    function loadLS() {
-        try {
-            const raw = localStorage.getItem(LS_KEY);
-            if (!raw) return false;
-            const s = JSON.parse(raw);
-            if (!s || !s.labels || !s.labels.length) return false;
-            state = s;
-            if (!state.breakdown) state.breakdown = state.labels.map(() => ({ RV:0, RF:0, Cash:0, Fijos:0 }));
-            return true;
-        } catch(e) { return false; }
-    }
-
-    // ── 7. VOLATILIDAD ──────────────────────────────────────────────────────
-    function calcVol() {
-        const returns = [];
-        for (let i = 1; i < state.nw.length; i++) {
-            const prev = state.inv[i-1];
-            if (prev > 0) { const r = state.rinv[i] / prev; if (isFinite(r)) returns.push(r); }
-        }
-        if (returns.length) {
-            const mean = returns.reduce((a,b) => a+b, 0) / returns.length;
-            const variance = returns.reduce((a, x) => a + (x-mean)**2, 0) / returns.length;
-            state.vol = Math.sqrt(variance);
-        } else { state.vol = 0.02; }
-    }
-
-    // ── 8. UI ────────────────────────────────────────────────────────────────
-    function updateDashboardUI() {
-        document.getElementById('status').style.display = 'none';
-        document.getElementById('tabContainer').style.display = 'flex';
-        document.getElementById('dashboard').style.display = 'block';
-        const throughEl = document.getElementById('kThrough');
-        if (throughEl) throughEl.textContent = state.through || '—';
-
-        const lastNW = state.nw[state.nw.length - 1];
-        const windowMonths = parseInt(document.getElementById('coverageWindow').value || '12', 10);
-        const last12mExp = state.expenses.slice(-12).reduce((a,b) => a+b, 0) || 1;
-        const last12mInc = state.inc.slice(-12).reduce((a,b) => a+b, 0) || 1;
-        const expWin = state.expenses.slice(-windowMonths);
-        const rinvWin = state.rinv.slice(-windowMonths);
-        const expWindowSum = expWin.reduce((a,b) => a+b, 0) || 1;
-        const rinvWindowSum = rinvWin.reduce((a,b) => a+b, 0);
-
-        document.getElementById('kTotal').innerText = formatEuro.format(lastNW);
-        document.getElementById('kAvgSave').innerText = formatEuro.format(
-            (state.saved[state.saved.length-1] - (state.saved[state.saved.length-13] || 0)) / 12);
-        document.getElementById('kSaveRate').innerText = (((last12mInc - last12mExp) / last12mInc) * 100).toFixed(1) + '%';
-        document.getElementById('kFireMult').innerText = (lastNW / last12mExp).toFixed(1) + 'x';
-
-        const monthlyNeeds = expWindowSum / Math.max(windowMonths, 1);
-        const avgMonthlyRinv = rinvWindowSum / Math.max(windowMonths, 1);
-        const passiveCoverage = (avgMonthlyRinv / monthlyNeeds) * 100;
-        document.getElementById('kPassivePct').innerText = Math.max(0, passiveCoverage).toFixed(1) + '%';
-        document.getElementById('gaugeFill').style.width = Math.min(Math.max(0, passiveCoverage), 100) + '%';
-        document.getElementById('kPassiveStatus').innerText = passiveCoverage >= 100
-            ? '¡LIBERTAD FINANCIERA ALCANZADA!'
-            : 'Faltan ' + formatEuro.format(monthlyNeeds - avgMonthlyRinv) + ' mensuales de rentas.';
-
-        const btnClear = document.getElementById('btnClearCache');
-        if (btnClear) btnClear.style.display = 'inline-block';
-
-        renderCharts();
-        syncRangeControls();
-        renderInvestmentExtras();
-        renderBreakdownTab();
-        renderDataTable();
-    }
-
-    // ── 9. RANGO ────────────────────────────────────────────────────────────
-    function syncRangeControls() {
-        const presetEl = document.getElementById('rangePreset');
-        const fromEl   = document.getElementById('rangeFrom');
-        const toEl     = document.getElementById('rangeTo');
-        const customWrap = document.getElementById('customRange');
-        if (!presetEl || !fromEl || !toEl) return;
-        ui.rangePreset = presetEl.value || ui.rangePreset;
-        if (customWrap) customWrap.style.display = (ui.rangePreset === 'custom') ? 'flex' : 'none';
-        if (fromEl.options.length !== state.labels.length) {
-            fromEl.innerHTML = ''; toEl.innerHTML = '';
-            state.labels.forEach(lbl => {
-                const o1 = document.createElement('option'); o1.value = lbl; o1.textContent = lbl; fromEl.appendChild(o1);
-                const o2 = document.createElement('option'); o2.value = lbl; o2.textContent = lbl; toEl.appendChild(o2);
-            });
-        }
-        const first = state.labels[0], last = state.labels[state.labels.length-1];
-        if (!ui.rangeFrom || state.labels.indexOf(ui.rangeFrom) === -1) ui.rangeFrom = first;
-        if (!ui.rangeTo   || state.labels.indexOf(ui.rangeTo)   === -1) ui.rangeTo   = last;
-        fromEl.value = ui.rangeFrom; toEl.value = ui.rangeTo;
-    }
-    function getRangeIndices() {
-        const n = state.labels.length, end = n - 1;
-        const preset = (document.getElementById('rangePreset') || {}).value || ui.rangePreset || 'all';
-        ui.rangePreset = preset;
-        if (preset === 'all') return { start: 0, end };
-        if (preset === 'custom') {
-            const fromVal = (document.getElementById('rangeFrom') || {}).value || ui.rangeFrom || state.labels[0];
-            const toVal   = (document.getElementById('rangeTo')   || {}).value || ui.rangeTo   || state.labels[end];
-            ui.rangeFrom = fromVal; ui.rangeTo = toVal;
-            let i0 = state.labels.indexOf(fromVal), i1 = state.labels.indexOf(toVal);
-            if (i0 < 0) i0 = 0; if (i1 < 0) i1 = end;
-            if (i0 > i1) { const t = i0; i0 = i1; i1 = t; }
-            return { start: i0, end: i1 };
-        }
-        const months = parseInt(preset, 10);
-        if (!isFinite(months) || months <= 0) return { start: 0, end };
-        return { start: Math.max(0, end - months + 1), end };
-    }
-    const sliceArr = (arr, start, end) => arr.slice(start, end + 1);
-
-    // ── 10. GRÁFICOS BASE ───────────────────────────────────────────────────
-    function destroyChart(id) { if (charts[id]) { charts[id].destroy(); delete charts[id]; } }
-
-    function baseOpts(yTickFn, extraTooltipCb) {
-        return {
-            responsive: true, maintainAspectRatio: false,
-            interaction: { mode: 'index', intersect: false },
-            plugins: {
-                legend: { labels: { color: '#c9d1d9', usePointStyle: true, pointStyleWidth: 10 } },
-                tooltip: {
-                    backgroundColor: '#161b22', borderColor: '#30363d', borderWidth: 1,
-                    titleColor: '#f0f6fc', bodyColor: '#8b949e',
-                    callbacks: extraTooltipCb || {}
-                }
-            },
-            scales: {
-                x: { ticks: { color: '#8b949e', maxTicksLimit: 24, maxRotation: 0 }, grid: { color: '#21262d' } },
-                y: { ticks: { color: '#8b949e', callback: yTickFn || (v => v) }, grid: { color: '#21262d' } }
-            }
-        };
-    }
-
-    function renderCharts() {
-        // Días de libertad
-        destroyChart('freedom');
-        const days = state.expenses.map((exp, i) => {
-            const saved = state.saved[i] - (state.saved[i-1] || 0);
-            const cpd = exp / 30.4;
-            return cpd > 0 ? parseFloat((saved / cpd).toFixed(1)) : 0;
-        });
-        charts.freedom = new Chart(document.getElementById('freedomChart'), {
-            type: 'bar',
-            data: { labels: state.labels, datasets: [{ label: 'Días comprados', data: days, borderRadius: 3,
-                backgroundColor: days.map(v => v >= 0 ? 'rgba(88,166,255,0.75)' : 'rgba(218,54,51,0.75)') }] },
-            options: baseOpts(null, { label: ctx => ctx.dataset.label + ': ' + ctx.parsed.y.toFixed(1) + ' días' })
-        });
-
-        // Alpha
-        destroyChart('alpha');
-        let v6=100, v7=100, v8=100, vMy=100;
-        const curves = state.nw.map((_, i) => {
-            v6 *= (1+MONTHLY_RATE_6); v7 *= (1+MONTHLY_RATE_7); v8 *= (1+MONTHLY_RATE_8);
-            if (i > 0 && state.inv[i-1] > 0) vMy *= (1 + state.rinv[i] / state.inv[i-1]);
-            return { v6: +v6.toFixed(2), v7: +v7.toFixed(2), v8: +v8.toFixed(2), vMy: +vMy.toFixed(2) };
-        });
-        charts.alpha = new Chart(document.getElementById('alphaChart'), {
-            type: 'line',
-            data: { labels: state.labels, datasets: [
-                { label: 'Mi Cartera', data: curves.map(c=>c.vMy), borderColor: '#00ffaa', borderWidth: 3, pointRadius: 0, tension: 0.2 },
-                { label: 'Benchmark 8%', data: curves.map(c=>c.v8), borderColor: '#ffb86c', borderDash: [8,6], pointRadius: 0, borderWidth: 1.5 },
-                { label: 'Benchmark 7%', data: curves.map(c=>c.v7), borderColor: '#8b949e', borderDash: [5,5], pointRadius: 0, borderWidth: 1.5 },
-                { label: 'Benchmark 6%', data: curves.map(c=>c.v6), borderColor: '#484f58', borderDash: [2,2], pointRadius: 0, borderWidth: 1.5 }
-            ]},
-            options: baseOpts(v => v.toFixed(1), { label: ctx => ctx.dataset.label + ': ' + Number(ctx.parsed.y).toFixed(1) })
-        });
-
-        // Creep
-        destroyChart('creep');
-        charts.creep = new Chart(document.getElementById('creepChart'), {
-            type: 'line',
-            data: { labels: state.labels, datasets: [
-                { label: 'Ingresos', data: state.inc, borderColor: '#238636', backgroundColor: 'rgba(35,134,54,0.1)', fill: true, tension: 0.3, pointRadius: 0 },
-                { label: 'Gastos', data: state.expenses, borderColor: '#da3633', backgroundColor: 'rgba(218,54,51,0.08)', fill: true, tension: 0.3, pointRadius: 0 }
-            ]},
-            options: baseOpts(v => formatEuro.format(v), { label: ctx => ctx.dataset.label + ': ' + formatEuro.format(ctx.parsed.y) })
-        });
-
-        // Evolución
-        destroyChart('main');
-        charts.main = new Chart(document.getElementById('mainChart'), {
-            type: 'line',
-            data: { labels: state.labels, datasets: [
-                { label: 'Patrimonio Neto', data: state.nw, borderColor: '#58a6ff', fill: true, backgroundColor: 'rgba(88,166,255,0.08)', tension: 0.2, pointRadius: 0, borderWidth: 2.5 },
-                { label: 'Total Invertido', data: state.inv, borderColor: '#ffb86c', borderDash: [6,4], pointRadius: 0, tension: 0.2, borderWidth: 1.5 },
-                { label: 'Ahorro Acumulado', data: state.saved, borderColor: '#d278ff', borderDash: [3,3], pointRadius: 0, tension: 0.2, borderWidth: 1.5 }
-            ]},
-            options: baseOpts(v => formatEuro.format(v), { label: ctx => ctx.dataset.label + ': ' + formatEuro.format(ctx.parsed.y) })
-        });
-
-        // Rendimiento
-        destroyChart('yield');
-        charts.yield = new Chart(document.getElementById('yieldChart'), {
-            type: 'bar',
-            data: { labels: state.labels, datasets: [{ label: 'Rendimiento (€)', data: state.rinv, borderRadius: 3,
-                backgroundColor: state.rinv.map(v => v >= 0 ? 'rgba(35,134,54,0.8)' : 'rgba(218,54,51,0.8)') }] },
-            options: baseOpts(v => formatEuro.format(v), { label: ctx => 'Rendimiento: ' + formatEuro.format(ctx.parsed.y) })
-        });
-
-        // Drawdown
-        destroyChart('dd');
-        charts.dd = new Chart(document.getElementById('drawdownChart'), {
-            type: 'line',
-            data: { labels: state.labels, datasets: [
-                { label: 'Drawdown Patrimonio', data: state.drawdown, borderColor: '#ff5050', fill: true, backgroundColor: 'rgba(218,54,51,0.1)', pointRadius: 0, tension: 0.2 },
-                { label: 'Drawdown Invertido', data: state.drawdownInv, borderColor: '#ffb86c', fill: false, pointRadius: 0, tension: 0.2 }
-            ]},
-            options: baseOpts(v => v.toFixed(1) + '%', { label: ctx => ctx.dataset.label + ': ' + Number(ctx.parsed.y).toFixed(1) + '%' })
-        });
-
-        renderMontecarlo();
-    }
-
-    function renderInvestmentExtras() {
-        if (!state.labels.length) return;
-        const { start, end } = getRangeIndices();
-        const labels = sliceArr(state.labels, start, end);
-        const invShare = state.labels.map((_, i) => {
-            const nw = state.nw[i] || 0, inv = state.inv[i] || 0;
-            return nw > 0 ? +((inv/nw)*100).toFixed(1) : 0;
-        });
-        destroyChart('invShare');
-        charts.invShare = new Chart(document.getElementById('invShareChart'), {
-            type: 'line',
-            data: { labels, datasets: [{ label: '% Patrimonio invertido', data: sliceArr(invShare, start, end), borderColor: '#58a6ff', pointRadius: 0, tension: 0.25 }] },
-            options: baseOpts(v => v + '%', { label: ctx => '% invertido: ' + Number(ctx.parsed.y).toFixed(1) + '%' })
-        });
-        const w = parseInt((document.getElementById('rollingWindow') || {}).value || '12', 10) || 12;
-        ui.rollingWindow = w;
-        const n = state.labels.length, roll = new Array(n).fill(null);
-        for (let i = 0; i < n; i++) {
-            if (i < w-1) continue;
-            let sumR = 0, sumInv = 0;
-            for (let j = i-w+1; j <= i; j++) { sumR += (state.rinv[j]||0); sumInv += (state.inv[j]||0); }
-            roll[i] = sumInv/w > 0 ? +((sumR/(sumInv/w))*100).toFixed(2) : 0;
-        }
-        destroyChart('rolling');
-        charts.rolling = new Chart(document.getElementById('rollingReturnChart'), {
-            type: 'line',
-            data: { labels, datasets: [{ label: 'Rentabilidad móvil (' + w + 'm)', data: sliceArr(roll, start, end), borderColor: '#00ffaa', pointRadius: 0, tension: 0.25, spanGaps: false }] },
-            options: baseOpts(v => v + '%', { label: ctx => { const y = ctx.parsed.y; return y == null ? ctx.dataset.label + ': —' : ctx.dataset.label + ': ' + Number(y).toFixed(2) + '%'; } })
-        });
-    }
-
-    // ── 11. PESTAÑA DESGLOSE ────────────────────────────────────────────────
-    function renderBreakdownTab() {
-        if (!state.breakdown || !state.breakdown.length) return;
-
-        // ── A. Área apilada histórica ──
-        destroyChart('stackArea');
-        const classes = ['RV', 'RF', 'Cash', 'Fijos'];
-        const stackDatasets = classes.map(cls => ({
-            label: cls,
-            data: state.breakdown.map(b => b[cls] || 0),
-            borderColor: CAT_COLORS[cls].border,
-            backgroundColor: CAT_COLORS[cls].bg,
-            fill: true, pointRadius: 0, tension: 0.2, borderWidth: 1.5
-        }));
-        charts.stackArea = new Chart(document.getElementById('stackAreaChart'), {
-            type: 'line',
-            data: { labels: state.labels, datasets: stackDatasets },
-            options: {
-                responsive: true, maintainAspectRatio: false,
-                interaction: { mode: 'index', intersect: false },
-                plugins: {
-                    legend: { labels: { color: '#c9d1d9', usePointStyle: true } },
-                    tooltip: {
-                        backgroundColor: '#161b22', borderColor: '#30363d', borderWidth: 1,
-                        titleColor: '#f0f6fc', bodyColor: '#8b949e',
-                        callbacks: {
-                            label: ctx => ctx.dataset.label + ': ' + formatEuro.format(ctx.parsed.y),
-                            footer: items => {
-                                const total = items.reduce((s, i) => s + i.parsed.y, 0);
-                                return 'Total: ' + formatEuro.format(total);
-                            }
-                        }
-                    }
-                },
-                scales: {
-                    x: { stacked: true, ticks: { color: '#8b949e', maxTicksLimit: 24, maxRotation: 0 }, grid: { color: '#21262d' } },
-                    y: { stacked: true, ticks: { color: '#8b949e', callback: v => formatEuro.format(v) }, grid: { color: '#21262d' } }
-                }
-            }
-        });
-
-        // ── B. Donut composición actual ──
-        const last = state.breakdown[state.breakdown.length - 1];
-        const donutValues = classes.map(cls => Math.round(last[cls] || 0));
-        const donutTotal = donutValues.reduce((a,b) => a+b, 0);
-        destroyChart('donut');
-        charts.donut = new Chart(document.getElementById('donutChart'), {
-            type: 'doughnut',
-            data: {
-                labels: classes,
-                datasets: [{
-                    data: donutValues,
-                    backgroundColor: classes.map(cls => CAT_COLORS[cls].bg),
-                    borderColor: classes.map(cls => CAT_COLORS[cls].border),
-                    borderWidth: 2, hoverOffset: 10
-                }]
-            },
-            options: {
-                responsive: true, maintainAspectRatio: false,
-                cutout: '58%',
-                layout: { padding: { bottom: 8 } },
-                plugins: {
-                    legend: {
-                        position: 'bottom',
-                        labels: {
-                            color: '#c9d1d9', usePointStyle: true, pointStyle: 'circle',
-                            padding: 20, font: { size: 13 },
-                            generateLabels: chart => {
-                                return chart.data.labels.map((lbl, i) => ({
-                                    text: lbl + '   ' + formatEuro.format(donutValues[i]) + '  (' + (donutTotal > 0 ? ((donutValues[i]/donutTotal)*100).toFixed(1) : 0) + '%)',
-                                    fillStyle: CAT_COLORS[lbl].bg, strokeStyle: CAT_COLORS[lbl].border,
-                                    fontColor: '#c9d1d9', lineWidth: 1, hidden: false, index: i
-                                }));
-                            }
-                        }
-                    },
-                    tooltip: {
-                        backgroundColor: '#161b22', borderColor: '#30363d', borderWidth: 1,
-                        titleColor: '#f0f6fc', bodyColor: '#8b949e',
-                        callbacks: {
-                            label: ctx => {
-                                const v = ctx.parsed;
-                                const pct = donutTotal > 0 ? ((v/donutTotal)*100).toFixed(1) : 0;
-                                return '  ' + formatEuro.format(v) + ' (' + pct + '%)';
-                            }
-                        }
-                    }
-                }
-            }
-        });
-
-        // ── C. % por clase histórico (líneas) ──
-        destroyChart('classPct');
-        const pctDatasets = classes.map(cls => {
-            const data = state.breakdown.map(b => {
-                const total = classes.reduce((s, c) => s + (b[c]||0), 0);
-                return total > 0 ? +((b[cls]||0)/total*100).toFixed(1) : 0;
-            });
-            return { label: '% ' + cls, data, borderColor: CAT_COLORS[cls].border, pointRadius: 0, tension: 0.25, borderWidth: 2, fill: false };
-        });
-        charts.classPct = new Chart(document.getElementById('classPctChart'), {
-            type: 'line',
-            data: { labels: state.labels, datasets: pctDatasets },
-            options: baseOpts(v => v + '%', { label: ctx => ctx.dataset.label + ': ' + Number(ctx.parsed.y).toFixed(1) + '%' })
-        });
-
-        // ── D. KPIs de desglose ──
-        renderBreakdownKPIs(last, donutTotal);
-    }
-
-    function renderBreakdownKPIs(last, total) {
-        const el = document.getElementById('breakdownKPIs');
-        if (!el) return;
-        const classes = ['RV', 'RF', 'Cash', 'Fijos'];
-        el.innerHTML = classes.map(cls => {
-            const val = last[cls] || 0;
-            const pct = total > 0 ? ((val/total)*100).toFixed(1) : '0.0';
-            return '<div class="kpi-card" style="border-left:3px solid ' + CAT_COLORS[cls].border + '">' +
-                '<span class="k-label">' + cls + '</span>' +
-                '<span class="k-val" style="color:' + CAT_COLORS[cls].border + '">' + formatEuro.format(val) + '</span>' +
-                '<span style="font-size:0.85rem;color:#8b949e;margin-top:4px;display:block">' + pct + '% del patrimonio</span>' +
-                '</div>';
-        }).join('');
-    }
-
-    // ── 12. MODAL CONFIGURACIÓN CATMAP ──────────────────────────────────────
-    function openCatMapModal() {
-        const modal = document.getElementById('catMapModal');
-        if (!modal) return;
-        const classes = ['RV', 'RF', 'Cash', 'Fijos'];
-        document.getElementById('catMapForm').innerHTML = classes.map(cls =>
-            '<div class="catmap-row">' +
-            '<label class="catmap-label" style="color:' + CAT_COLORS[cls].border + '">' + cls + '</label>' +
-            '<input class="catmap-input" data-cls="' + cls + '" value="' + (catMap[cls] || []).join(', ') + '" ' +
-            'placeholder="etiqueta1, etiqueta2, …" />' +
-            '</div>'
-        ).join('');
-        modal.classList.add('open');
-    }
-    function saveCatMapFromModal() {
-        document.querySelectorAll('.catmap-input').forEach(inp => {
-            const cls = inp.dataset.cls;
-            catMap[cls] = inp.value.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-        });
-        saveCatMap(catMap);
-        document.getElementById('catMapModal').classList.remove('open');
-        // Re-renderizar si hay datos
-        if (state.breakdown && state.breakdown.length) renderBreakdownTab();
-    }
-
-    // ── 13. MONTECARLO ───────────────────────────────────────────────────────
-    function renderMontecarlo() {
-        const ITER = 2000, PERIODS = 240;
-        const startValue = state.nw[state.nw.length-1];
-        if (!startValue) return;
-        const annualReturn = (parseFloat((document.getElementById('fireReturn') || {}).value) || 6) / 100;
-        const monthlyReturn = Math.pow(1+annualReturn, 1/12) - 1;
-        const n = state.saved.length;
-        const avgMonthlySave = (state.saved[n-1] - (state.saved[Math.max(0,n-13)] || 0)) / 12;
-        const btn = document.getElementById('btnRecalcFire');
-        if (btn) { btn.disabled = true; btn.textContent = '⏳ Calculando…'; }
-        setTimeout(() => {
-            const results = [];
-            for (let i = 0; i < ITER; i++) {
-                let cur = startValue, path = [cur];
-                for (let m = 1; m <= PERIODS; m++) {
-                    let sh = normalRand() * state.vol;
-                    const cap = 4 * state.vol;
-                    sh = Math.max(-cap, Math.min(cap, sh));
-                    cur = cur * (1 + monthlyReturn + sh) + avgMonthlySave;
-                    path.push(cur);
-                }
-                results.push(path);
-            }
-            const pct = (mIdx, p) => results.map(path => path[mIdx]).sort((a,b) => a-b)[Math.floor(ITER*p)];
-            const lbs = Array.from({length:PERIODS+1}, (_,i) => i%12===0 ? 'Año '+(i/12) : '');
-            const p5  = lbs.map((_,i) => pct(i,0.05));
-            const p25 = lbs.map((_,i) => pct(i,0.25));
-            const p50 = lbs.map((_,i) => pct(i,0.50));
-            const p75 = lbs.map((_,i) => pct(i,0.75));
-            const p95 = lbs.map((_,i) => pct(i,0.95));
-            destroyChart('fire');
-            charts.fire = new Chart(document.getElementById('fireChart'), {
-                type: 'line',
-                data: { labels: lbs, datasets: [
-                    { label:'P95 (muy optimista)', data:p95, borderColor:'rgba(0,255,170,0.20)', backgroundColor:'rgba(0,255,170,0.05)', fill:true, pointRadius:0, borderWidth:1 },
-                    { label:'P75', data:p75, borderColor:'rgba(0,255,170,0.45)', backgroundColor:'rgba(0,255,170,0.07)', fill:'-1', pointRadius:0, borderWidth:1.5 },
-                    { label:'P50 (mediana)', data:p50, borderColor:'#00ffaa', fill:false, pointRadius:0, borderWidth:3 },
-                    { label:'P25', data:p25, borderColor:'rgba(255,184,108,0.45)', backgroundColor:'rgba(255,80,80,0.05)', fill:'-1', pointRadius:0, borderWidth:1.5 },
-                    { label:'P5 (muy pesimista)', data:p5, borderColor:'rgba(255,80,80,0.25)', backgroundColor:'rgba(255,80,80,0.03)', fill:'-1', pointRadius:0, borderWidth:1 }
-                ]},
-                options: { responsive:true, maintainAspectRatio:false, interaction:{mode:'index',intersect:false},
-                    plugins:{ legend:{labels:{color:'#c9d1d9',usePointStyle:true}},
-                        tooltip:{backgroundColor:'#161b22',borderColor:'#30363d',borderWidth:1,titleColor:'#f0f6fc',bodyColor:'#8b949e',
-                            callbacks:{label:ctx=>ctx.dataset.label+': '+formatEuro.format(ctx.parsed.y)}} },
-                    scales:{ x:{ticks:{color:'#8b949e',maxTicksLimit:21,maxRotation:0},grid:{color:'#21262d'}},
-                             y:{ticks:{color:'#8b949e',callback:v=>formatEuro.format(v)},grid:{color:'#21262d'}} } }
-            });
-            const statsEl = document.getElementById('fireStats');
-            if (statsEl) statsEl.innerHTML =
-                '<div class="fire-stat"><span class="fs-label">Mediana 10 años</span><span class="fs-val">'+formatEuro.format(p50[120])+'</span></div>'+
-                '<div class="fire-stat"><span class="fs-label">Mediana 20 años</span><span class="fs-val">'+formatEuro.format(p50[240])+'</span></div>'+
-                '<div class="fire-stat"><span class="fs-label">Rango P5–P95 a 20a</span><span class="fs-val">'+formatEuro.format(p5[240])+' – '+formatEuro.format(p95[240])+'</span></div>'+
-                '<div class="fire-stat"><span class="fs-label">Volatilidad mensual</span><span class="fs-val">'+(state.vol*100).toFixed(2)+'%</span></div>';
-            if (btn) { btn.disabled=false; btn.textContent='🔄 Recalcular'; }
-        }, 10);
-    }
-
-    // ── 14. TABLA ────────────────────────────────────────────────────────────
-    function renderDataTable() {
-        const tbody = document.querySelector('#dataTable tbody');
-        if (!tbody) return;
-        const n = state.labels.length, take = Math.min(36,n), start = Math.max(0,n-take);
-        tbody.innerHTML = '';
-        for (let i = n-1; i >= start; i--) {
-            const tr = document.createElement('tr');
-            const sm = state.saved[i] - (state.saved[i-1]||0);
-            [state.labels[i], formatEuro.format(state.inc[i]||0), formatEuro.format(state.expenses[i]||0),
-             formatEuro.format(sm||0), formatEuro.format(state.rinv[i]||0),
-             formatEuro.format(state.inv[i]||0), formatEuro.format(state.nw[i]||0),
-             (state.drawdown[i]||0).toFixed(1)+'%'].forEach((t, ci) => {
-                const td = document.createElement('td'); td.textContent = t;
-                if (ci===3) td.style.color = sm>=0 ? '#238636':'#da3633';
-                if (ci===4) td.style.color = (state.rinv[i]||0)>=0 ? '#238636':'#da3633';
-                tr.appendChild(td);
-            });
-            tbody.appendChild(tr);
-        }
-    }
-
-    // ── 15. TABS ─────────────────────────────────────────────────────────────
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            document.querySelectorAll('.tab-btn,.tab-content').forEach(el => el.classList.remove('active'));
-            btn.classList.add('active');
-            const content = document.getElementById(btn.dataset.tab);
-            if (content) content.classList.add('active');
-        });
+      }
     });
+    charts.push(ch); return ch;
+  }
+  const lineDs = (label, data, color, x = {}) => ({ label, data, borderColor: css(color), backgroundColor: css(color), borderWidth: 2.2, pointRadius: 0, pointHoverRadius: 5, tension: .15, ...x });
+  const legend = a => `<div class="legend">${a.map(([c, t]) => `<span><i style="background:var(--${c})"></i>${esc(t)}</span>`).join('')}</div>`;
 
-    // ── 16. EVENTOS ─────────────────────────────────────────────────────────
-    document.getElementById('file').addEventListener('change', handleFileUpload);
-    document.getElementById('fireReturn').addEventListener('input', () => { if (state.nw.length) renderMontecarlo(); });
-    document.getElementById('btnRecalcFire') && document.getElementById('btnRecalcFire').addEventListener('click', () => { if (state.nw.length) renderMontecarlo(); });
-    document.getElementById('coverageWindow') && document.getElementById('coverageWindow').addEventListener('change', () => { if (state.nw.length) updateDashboardUI(); });
-    document.getElementById('btnConfigCatMap') && document.getElementById('btnConfigCatMap').addEventListener('click', openCatMapModal);
-    document.getElementById('btnSaveCatMap') && document.getElementById('btnSaveCatMap').addEventListener('click', saveCatMapFromModal);
-    document.getElementById('btnCancelCatMap') && document.getElementById('btnCancelCatMap').addEventListener('click', () => {
-        document.getElementById('catMapModal').classList.remove('open');
-    });
-
-    const presetEl = document.getElementById('rangePreset');
-    const fromEl   = document.getElementById('rangeFrom');
-    const toEl     = document.getElementById('rangeTo');
-    const rollEl   = document.getElementById('rollingWindow');
-    const customWrap = document.getElementById('customRange');
-    const onRangeChange = () => {
-        if (!state.labels.length) return;
-        ui.rangePreset = (presetEl||{}).value || ui.rangePreset;
-        if (customWrap) customWrap.style.display = (ui.rangePreset==='custom')?'flex':'none';
-        ui.rangeFrom = (fromEl||{}).value || ui.rangeFrom;
-        ui.rangeTo   = (toEl  ||{}).value || ui.rangeTo;
-        ui.rollingWindow = parseInt(((rollEl||{}).value||ui.rollingWindow||'12'),10)||12;
-        renderInvestmentExtras();
-    };
-    presetEl && presetEl.addEventListener('change', onRangeChange);
-    fromEl   && fromEl.addEventListener('change', onRangeChange);
-    toEl     && toEl.addEventListener('change', onRangeChange);
-    rollEl   && rollEl.addEventListener('change', onRangeChange);
-
-    const modal = document.getElementById('dataModal');
-    document.getElementById('btnData') && document.getElementById('btnData').addEventListener('click', () => {
-        if (!state.labels.length) { alert('Primero carga el Excel.'); return; }
-        renderDataTable(); modal && modal.classList.add('open'); modal && modal.setAttribute('aria-hidden','false');
-    });
-    document.getElementById('btnCloseModal') && document.getElementById('btnCloseModal').addEventListener('click', () => {
-        modal && modal.classList.remove('open');
-    });
-    modal && modal.addEventListener('click', ev => { if (ev.target===modal) modal.classList.remove('open'); });
-    document.addEventListener('keydown', ev => {
-        if (ev.key==='Escape') {
-            modal && modal.classList.remove('open');
-            document.getElementById('catMapModal') && document.getElementById('catMapModal').classList.remove('open');
-        }
-    });
-    document.getElementById('btnClearCache') && document.getElementById('btnClearCache').addEventListener('click', () => {
-        if (confirm('¿Borrar datos guardados? Tendrás que recargar el Excel.')) { localStorage.removeItem(LS_KEY); location.reload(); }
-    });
-    document.getElementById('btnExportCsv') && document.getElementById('btnExportCsv').addEventListener('click', () => {
-        if (!state.labels.length) return;
-        const rows = [['Mes','Ingresos','Gastos','AhorroMes','RinvEUR','Invertido','Patrimonio','DrawdownPct']];
-        for (let i = 0; i < state.labels.length; i++) {
-            const sm = state.saved[i] - (state.saved[i-1]||0);
-            rows.push([state.labels[i],state.inc[i]||0,state.expenses[i]||0,sm||0,state.rinv[i]||0,state.inv[i]||0,state.nw[i]||0,(state.drawdown[i]||0).toFixed(2)]);
-        }
-        const csv = rows.map(r => r.join(';')).join('\n');
-        const blob = new Blob([csv],{type:'text/csv;charset=utf-8'});
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a'); a.href=url; a.download='visor_datos.csv';
-        document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-    });
-
-    // ── 17. ARRANQUE ────────────────────────────────────────────────────────
-    if (loadLS()) {
-        calcVol();
-        updateDashboardUI();
-        log('Datos restaurados desde caché (' + state.labels.length + ' meses). Hasta: ' + state.through);
+  function ranged() {
+    const S = D.S; if (set.range === 'all') return S;
+    if (set.range === 'custom') {
+      let a = S.findIndex(s => s.ym === set.from), b = S.findIndex(s => s.ym === set.to);
+      if (a < 0) a = Math.max(0, S.length - 24); if (b < 0) b = S.length - 1; if (a > b) [a, b] = [b, a];
+      return S.slice(a, b + 1);
     }
+    return S.slice(-set.range);
+  }
+  function rangeBar() {
+    const R = ranged(), opt = v => D.S.map(s => `<option value="${s.ym}" ${s.ym === v ? 'selected' : ''}>${mShort(s.ym)}</option>`).join('');
+    return `<div class="wide">${seg('range', [['12', '1 año'], ['36', '3 años'], ['60', '5 años'], ['all', 'Todo'], ['custom', 'Elegir']], 'range')}
+      ${set.range === 'custom' ? `<div class="custom"><label>Desde<select class="sel" data-in="from">${opt(R[0].ym)}</select></label><label>Hasta<select class="sel" data-in="to">${opt(R.at(-1).ym)}</select></label></div>` : ''}</div>`;
+  }
 
+  /* ── Cabeceras ── */
+  const icons = {
+    eye: '<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>',
+    off: '<svg viewBox="0 0 24 24"><path d="M4 4l16 16M9.5 5.9A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-3 3.7M6 7.6A16 16 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4-.9"/></svg>',
+    up: '<svg viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>',
+    gear: '<svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
+    next: '<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>'
+  };
+  const bar = t => `<div class="bar"><h1>${t}</h1>
+    <button class="icon" data-act="hide" aria-pressed="${set.hide}" aria-label="${set.hide ? 'Mostrar importes' : 'Ocultar importes'}">${set.hide ? icons.off : icons.eye}</button>
+    <button class="icon" data-act="load" aria-label="Actualizar el Excel">${icons.up}</button>
+    <button class="icon" data-act="settings" aria-label="Ajustes">${icons.gear}</button></div>`;
+  const stat = (t, v, s = '') => `<div><dt>${t}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`;
+  const plainHero = (t, stats) => `<header class="hero plain"><div class="wrap">${bar(t)}<dl class="stats">${stats}</dl></div></header>`;
+
+  /* ── Inicio ── */
+  function inicio() {
+    const { L, S, open } = D, y = D.years.at(-1), nRev = D.rev.items.filter(i => i.ym >= addYm(L.ym, -11)).length + D.rev.unknown.length;
+    const parts = [['Ahorro', L.aho, 'RF'], ['Inversiones', L.rent, 'blue'], ['Depreciación', L.dep, 'Fijos']].filter(p => p[1]);
+    const rest = L.delta === null ? 0 : L.delta - C.sum(parts.map(p => p[1])); if (Math.abs(rest) >= 5) parts.push(['Ajustes', rest, 'soft']);
+    const neg = Math.max(0, ...parts.map(p => -p[1]), -(L.delta || 0)), pos = Math.max(0, ...parts.map(p => p[1]), L.delta || 0), T = neg + pos || 1, z = neg / T * 100;
+    const mv = (t, v, c, tot) => `<span class="${tot ? 'tot' : ''}">${t}</span><span class="ax" style="--z:${z}%"><i style="background:var(--${c});left:${v < 0 ? z + v / T * 100 : z}%;width:${Math.abs(v) / T * 100}%"></i></span><b class="${tot ? 'tot' : ''}">${sgn(v)}</b>`;
+    const g = Math.min(1, D.fin / D.goal), t = simulate().median, when = t < 0 ? null : addMonths(L, t);
+    const liq = set.liquid ? D.liquid / set.liquid : 1, o = open[0];
+    const ing = open.length ? open.at(-1) : null;
+    return `<header class="hero"><div class="wrap">${bar('Mi patrimonio')}
+        <p class="date" id="h-date"></p><p class="big" id="h-val"></p><div class="pills" id="h-pills"></div></div>
+        <svg class="curve" id="curve" role="img" aria-label="Evolución del patrimonio. Desliza para ver cada mes."></svg>
+        <div class="wrap">${seg('heroRange', [['12', '1 año'], ['36', '3 años'], ['60', '5 años'], ['all', 'Todo']])}</div></header>
+      <div class="wrap grid">
+        ${nRev ? `<button class="notice wide" data-act="review"><span>${nRev === 1 ? 'Hay 1 dato' : `Hay ${nRev} datos`} de tu Excel que no ${nRev === 1 ? 'cuadra' : 'cuadran'} del todo</span>${icons.next}</button>` : ''}
+        <section class="card"><h2>Qué movió tu patrimonio en ${mName(L, false)}</h2>
+          <div class="move">${parts.map(p => mv(...p)).join('')}${mv('Total', L.delta || 0, 'ink', true)}</div>
+          <button class="link" data-month="${L.ym}">Ver el mes completo</button></section>
+        <section class="card"><div class="head"><h2>Objetivo de ${eur(D.goal)}</h2><b>${pct(g, 0)}</b></div>
+          <div class="track"><i style="width:${g * 100}%"></i></div>
+          <p>${t === 0 ? 'Ya has llegado.' : when ? `Fecha estimada a este ritmo: <b>${mName(when)}</b>.` : 'A este ritmo harían falta más de 20 años.'}</p>
+          <p class="small soft">${set.goal ? 'Objetivo elegido por ti' : '25 veces tus gastos del último año'}. Cuenta inversiones y cuentas, sin vehículos: ${eur(D.fin)}.</p>
+          <button class="link" data-tab="futuro">Ver la proyección</button></section>
+        <section class="card"><div class="head"><h2>Colchón de liquidez</h2><span class="tag ${liq >= .9 ? '' : 'warn'}">${liq >= 1 ? 'Completo' : pct(liq, 0) + ' del objetivo'}</span></div>
+          <div class="track"><i style="width:${Math.max(0, Math.min(1, liq)) * 100}%"></i></div>
+          <p><b>${eur(D.liquid)}</b> <span class="soft">de ${eur(set.liquid)}</span></p>
+          <p class="small soft">Da para ${N1.format(D.liquid / (D.gas12 / D.k))} meses de gasto.${D.noLiq ? ` No cuenta ${esc(set.noLiquid.filter(n => L.accts[n]).join(', '))} (${eur(D.noLiq)}).` : ''}</p></section>
+        <section class="card"><h2>Últimos 12 meses</h2><dl class="stats">
+          ${stat('Ahorro al mes', eur(D.aho12 / D.k))}${stat('Tasa de ahorro', pct(D.aho12 / D.ing12))}
+          ${stat('Gasto al mes', eur(D.gas12 / D.k))}${stat('Rentabilidad', spct(D.r12), sgn(D.rent12))}</dl></section>
+        ${ing ? `<section class="card${model.budgets[L.y] ? '' : ' wide'}"><div class="head"><h2>${cap(mName(ing, false))}, en curso</h2><span class="tag warn">Provisional</span></div>
+          <dl class="stats">${stat('Patrimonio', eur(ing.pat))}${stat('Ahorro', sgn(ing.aho))}</dl>
+          <p class="small soft" style="margin-top:12px">${o.rent === null ? 'Aún no has anotado la rentabilidad, así que no entra' : 'No entra'} en el resto de la app hasta que se cierre.</p></section>` : ''}
+        ${budgetCard()}
+        <section class="card wide"><h2>Año a año</h2><div class="scroll"><table><thead><tr><th>Año</th><th>Patrimonio</th><th>Variación</th><th>Ahorro</th><th>Rentab.</th><th>Rentab. %</th></tr></thead><tbody>
+          ${[...D.years].reverse().map(a => `<tr><td>${a.y}</td><td>${eur(a.pat)}</td><td class="${tone(a.delta || 0)}">${a.delta === null ? '—' : sgn(a.delta)}</td><td>${eur(a.aho)}</td><td class="${tone(a.rent || 0)}">${a.rent === null ? '—' : sgn(a.rent)}</td><td>${a.r === null ? '—' : spct(a.r)}</td></tr>`).join('')}</tbody></table></div>
+          ${y.n < 12 ? `<p class="small soft" style="margin-top:10px">${y.y} llega hasta ${mName(L, false)}.</p>` : ''}</section>
+      </div>`;
+  }
+  const addYm = (ym, n) => { const a = addMonths({ y: +ym.slice(0, 4), m: +ym.slice(5) }, n); return `${a.y}-${String(a.m).padStart(2, '0')}`; };
+
+  function budgetCard() {
+    const b = model.budgets[D.L.y], y = D.years.at(-1); if (!b || !b.gas) return '';
+    const f = y.n / 12, line = (t, v, tot) => `<li><div class="row"><span>${t}</span><b>${eur(v)}</b><small>Previsto a estas alturas: ${eur(tot * f)}</small><small>${eur(tot)} al año</small><span class="track"><i style="width:${Math.max(0, Math.min(100, v / tot * 100))}%"></i><u style="left:${f * 100}%"></u></span></div></li>`;
+    return `<section class="card"><h2>Presupuesto de ${y.y}</h2><ul class="rows">${line('Gastos', y.gas, b.gas)}${b.ing ? line('Ingresos', y.ing, b.ing) : ''}${b.flow ? line('Invertido', y.flow, b.flow) : ''}</ul></section>`;
+  }
+
+  function hero() {
+    const svg = $('#curve'), S = set.heroRange === 'all' ? D.S : D.S.slice(-set.heroRange), n = S.length, W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
+    const lo = Math.min(...S.map(s => s.pat)), hi = Math.max(...S.map(s => s.pat)), X = i => n < 2 ? W : i / (n - 1) * W, Y = v => H - 34 - (v - lo) / (hi - lo || 1) * (H - 58);
+    const pts = S.map((s, i) => `${X(i).toFixed(1)} ${Y(s.pat).toFixed(1)}`).join('L');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.innerHTML = `<path class="f" d="M0 ${H}L${pts}L${W} ${H}Z"/><path class="l" d="M${pts}"/><g id="cur" hidden><path class="v"/><circle class="d" r="7"/></g>`;
+    const cur = $('#cur'), L = D.L, y = D.years.at(-1), pill = (v, t) => `<span class="pill ${Math.round(v) < 0 ? 'down' : Math.round(v) ? '' : 'flat'}">${sgn(v)} ${t}</span>`;
+    const show = i => {
+      const s = i === null ? L : S[i], p = i === null ? null : S[0];
+      $('#h-date').textContent = cap(mName(s)); $('#h-val').textContent = eur(s.pat);
+      $('#h-pills').innerHTML = (s.delta === null ? '' : pill(s.delta, 'en el mes')) + (p ? (i ? pill(s.pat - p.pat, 'desde ' + mShort(p.ym)) : '') : y.delta === null ? '' : pill(y.delta, 'en ' + y.y));
+      if (i === null) cur.setAttribute('hidden', ''); else { cur.removeAttribute('hidden'); $('.v', cur).setAttribute('d', `M${X(i)} 0V${H}`); $('.d', cur).setAttribute('cx', Math.min(W - 9, Math.max(9, X(i)))); $('.d', cur).setAttribute('cy', Y(s.pat)); }
+    };
+    const at = e => show(Math.max(0, Math.min(n - 1, Math.round((e.clientX - svg.getBoundingClientRect().left) / W * (n - 1)))));
+    svg.onpointerdown = svg.onpointermove = at; svg.onpointerleave = svg.onpointercancel = () => show(null);
+    svg.onpointerup = e => { if (e.pointerType !== 'mouse') show(null); };
+    show(null);
+  }
+
+  /* ── Cartera ── */
+  function cartera() {
+    const { L, S } = D, p1 = S.at(-2), p12 = S.at(-13), tot = L.pat, cls = C.CLASES.filter(c => L.b[c]);
+    const prevA = (p, k) => p ? p.assets[k] ?? 0 : 0, dec = S.filter(s => s.y < L.y).at(-1);
+    const sc = C.splitContribution(L.b, set.contrib, set.targetRF / 100), diff = sc.now - set.targetRF / 100;
+    const months = set.contrib > 0 && sc.gap > 1 ? Math.ceil(sc.gap / (set.contrib * (1 - set.targetRF / 100))) + 1 : 1;
+    const acc = Object.entries(L.accts).filter(([, v]) => v);
+    return plainHero('Cartera', stat('Invertido', eur(D.inv), pct(D.inv / tot) + ' del patrimonio') + stat('Renta fija', pct(sc.now), 'de lo invertido') + stat('Variación del mes', sgn(L.inv - (p1 ? p1.inv : 0)), 'incluye aportaciones') + stat('En cuentas', eur(L.b.Cash), pct(L.b.Cash / tot) + ' del patrimonio')) +
+      `<div class="wrap grid">
+      <section class="card"><h2>En qué está tu patrimonio</h2>
+        <div class="stack" aria-hidden="true">${cls.map(c => `<i style="background:var(--${c});flex:${Math.max(0, L.b[c])}"></i>`).join('')}</div>
+        ${cls.map(c => `<div class="group"><span>${dot(c)}${NOMBRE[c]}</span><span>${eur(L.b[c])}, ${pct(L.b[c] / tot, 0)}</span></div>
+          <ul class="rows">${Object.keys(L.assets).filter(k => C.classOf(k, set.map) === c).map(k => { const d = dec ? L.assets[k] - prevA(dec, k) : 0; return `<li><button class="row" data-asset="${esc(k)}"><span>${esc(k)}</span><b>${eur(L.assets[k])}</b><small>${sgn(L.assets[k] - prevA(p1, k))} en el mes</small><small>${sgn(d)} en ${L.y}</small></button></li>`; }).join('')}</ul>`).join('')}
+        <p class="small soft" style="margin-top:8px">Las variaciones incluyen lo que aportas o retiras. Toca una fila para ver su historia.</p></section>
+      <div style="display:grid;gap:inherit;align-content:start">
+      <section class="card"><h2>Dónde aportar este mes</h2><p class="small soft">Reparte tu aportación para acercarte a tu porcentaje de renta fija, sin vender nada.</p>
+        <div class="fields"><label class="f">Aportación<span class="in"><input inputmode="numeric" type="number" min="0" step="100" data-in="contrib" value="${set.contrib}">€</span></label>
+        <label class="f">Objetivo de renta fija<span class="in"><input inputmode="decimal" type="number" min="0" max="100" step="1" data-in="targetRF" value="${set.targetRF}">%</span></label></div>
+        <div class="split"><div><span>Renta fija</span><b>${eur(sc.rf)}</b></div><div><span>Renta variable</span><b>${eur(sc.rv)}</b></div></div>
+        <p>La renta fija pasaría del ${pct(sc.now)} al ${pct(sc.after)} de lo invertido.</p>
+        <p class="small soft">${Math.abs(diff) < .005 ? 'Ya estás en tu objetivo.' : diff < 0 ? (sc.gap > 1 ? `Aún faltarían ${eur(sc.gap)}. Aportando así cada mes, llegarías en unos ${months} meses.` : 'Con esta aportación llegas al objetivo.') : sc.rf ? 'Con esta aportación vuelves al objetivo.' : 'Estás por encima del objetivo, así que todo va a renta variable.'}</p></section>
+      ${acc.length ? `<section class="card"><h2>Cuentas, por banco</h2><ul class="rows">${acc.map(([k, v]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b>${set.noLiquid.includes(k) ? '<small>No cuenta como liquidez</small>' : ''}</div></li>`).join('')}</ul></section>` : ''}</div>
+      ${rangeBar()}
+      <section class="card wide"><h2>Cómo ha cambiado el reparto</h2><div style="margin-top:12px">${seg('comp', [['eur', 'En euros'], ['pct', 'En porcentaje']], 'range')}</div>
+        <div class="chart tall"><canvas id="c-comp" role="img" aria-label="Evolución del patrimonio por clase de activo"></canvas></div>${legend(C.CLASES.filter(c => ranged().some(s => s.b[c])).map(c => [c, NOMBRE[c]]))}</section></div>`;
+  }
+  function carteraCharts() {
+    const R = ranged(), isP = set.comp === 'pct', cls = C.CLASES.filter(c => R.some(s => s.b[c]));
+    chart('c-comp', 'line', R.map(s => mShort(s.ym)), cls.map((c, i) => lineDs(NOMBRE[c], R.map(s => isP ? s.b[c] / s.sum : s.b[c]), '--' + c, { fill: i ? '-1' : 'origin', borderColor: css('--card'), borderWidth: 1.5, tension: 0 })),
+      { stacked: true, months: R, fmt: isP ? v => pct(v) : eur, ax: isP ? v => pct(v, 0) : axis, y: isP ? { max: 1 } : {}, footer: isP ? undefined : i => 'Total: ' + eur(C.sum(i.map(x => x.parsed.y))) });
+  }
+
+  /* ── Ingresos y gastos ── */
+  function flujo() {
+    const ys = D.years.filter(y => y.gasCat), y = ys.find(a => a.y === catYear) || ys.at(-1), prev = ys.find(a => a.y === y.y - 1);
+    const same = k => D.S.filter(s => s.y === y.y - 1 && s.m <= y.n).reduce((a, s) => a + (s.gasCat[k] || 0), 0);
+    const cats = [...new Set([...Object.keys(y.gasCat), ...(prev ? Object.keys(prev.gasCat) : [])])].map(k => [k, y.gasCat[k] || 0, same(k)]).filter(c => c[1] || c[2]).sort((a, b) => b[1] - a[1]);
+    const mx = Math.max(...cats.map(c => Math.max(c[1], c[2])), 1), R = ranged(), pg = C.sum(cats.map(c => c[2])), free = C.sum(D.l12.map(s => s.aho)) / (D.gas12 / D.k / 30.4);
+    const incs = Object.entries(y.ingCat).filter(c => c[1]).sort((a, b) => b[1] - a[1]);
+    return plainHero('Ingresos y gastos', stat('Ingresos al mes', eur(D.ing12 / D.k), 'media de 12 meses') + stat('Gastos al mes', eur(D.gas12 / D.k), 'media de 12 meses') + stat('Tasa de ahorro', pct(D.aho12 / D.ing12), 'últimos 12 meses') + stat('Vida comprada', N0.format(free) + ' días', 'con lo ahorrado en 12 meses')) +
+      `<div class="wrap grid">
+      <section class="card"><h2>En qué se va el dinero</h2>
+        <div class="seg" style="margin-top:12px" role="group">${ys.slice(-4).map(a => `<button data-year="${a.y}" aria-pressed="${a.y === y.y}">${a.y}</button>`).join('')}</div>
+        <p><b>${eur(y.gas)}</b>${prev ? ` <span class="soft">frente a ${eur(pg)} ${y.n < 12 ? `de enero a ${MES[y.n - 1]} de ${y.y - 1}` : 'en ' + (y.y - 1)}</span>` : ''}</p>
+        <ul class="rows">${cats.map(([k, v, p]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b><small>${pct(v / y.gas, 0)} del gasto</small><small>${prev ? sgn(v - p) + ' que en ' + (y.y - 1) : ''}</small><span class="track"><i style="width:${Math.max(0, v) / mx * 100}%"></i>${prev ? `<u style="left:${Math.max(0, p) / mx * 100}%"></u>` : ''}</span></div></li>`).join('')}</ul>
+        ${prev ? `<p class="small soft">La marca vertical es lo que llevabas en ${y.y - 1}.</p>` : ''}</section>
+      <div style="display:grid;gap:inherit;align-content:start">
+      <section class="card"><h2>De dónde viene, ${y.y}</h2><ul class="rows">${incs.map(([k, v]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b></div></li>`).join('')}</ul></section>
+      <section class="card"><h2>Los meses de más gasto</h2><p class="small soft">En ${y.y}, con lo que apuntaste en el Excel.</p><ul class="rows">${D.S.filter(s => s.y === y.y).sort((a, b) => b.gas - a.gas).slice(0, 4).map(s => `<li><button class="row" data-month="${s.ym}"><span>${cap(mName(s, false))}</span><b>${eur(s.gas)}</b><small style="grid-column:1/-1">${esc(s.notes.slice(0, 3).join(', ')) || 'Sin notas'}</small></button></li>`).join('')}</ul></section></div>
+      ${rangeBar()}
+      <section class="card wide"><h2>Ingresos y gastos, mes a mes</h2><div class="chart"><canvas id="c-flow" role="img" aria-label="Ingresos y gastos por mes"></canvas></div>${legend([['blue', 'Ingresos'], ['Fijos', 'Gastos']])}</section>
+      <section class="card wide"><h2>Días de vida comprados cada mes</h2><p class="small soft">Ahorro del mes dividido entre tu gasto diario medio de los 12 meses anteriores.</p><div class="chart"><canvas id="c-days" role="img" aria-label="Días de vida comprados por mes"></canvas></div></section>
+      <section class="card wide"><h2>Todos los meses</h2><div class="scroll"><table><thead><tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Ahorro</th><th>Rentab.</th><th>Invertido</th><th>Patrimonio</th></tr></thead><tbody>
+        ${[...R].reverse().map(s => `<tr data-ym="${s.ym}"><td>${mShort(s.ym)}</td><td>${eur(s.ing)}</td><td>${eur(s.gas)}</td><td class="${tone(s.aho)}">${sgn(s.aho)}</td><td class="${tone(s.rent)}">${sgn(s.rent)}</td><td>${eur(s.inv)}</td><td>${eur(s.pat)}</td></tr>`).join('')}</tbody></table></div></section></div>`;
+  }
+  function flujoCharts() {
+    const R = ranged(), lb = R.map(s => mShort(s.ym));
+    if (R.length <= 36) chart('c-flow', 'bar', lb, [['Ingresos', 'ing', '--blue'], ['Gastos', 'gas', '--Fijos']].map(([t, k, c]) => ({ label: t, data: R.map(s => s[k]), backgroundColor: css(c), borderRadius: 3, categoryPercentage: .78, barPercentage: .92 })), { months: R, footer: i => 'Ahorro: ' + sgn(R[i[0].dataIndex].aho) });
+    else chart('c-flow', 'line', lb, [lineDs('Ingresos', R.map(s => s.ing), '--blue'), lineDs('Gastos', R.map(s => s.gas), '--Fijos')], { months: R, footer: i => 'Ahorro: ' + sgn(R[i[0].dataIndex].aho) });
+    const days = R.map(s => { const w = D.S.slice(Math.max(0, s.i - 11), s.i + 1); return s.aho / (C.sum(w.map(x => x.gas)) / w.length / 30.4); });
+    chart('c-days', 'bar', lb, [{ label: 'Días', data: days, backgroundColor: days.map(v => css(v < 0 ? '--neg' : '--blue')), borderRadius: 3 }], { months: R, fmt: v => minus(N0.format(v)) + ' días', ax: v => minus(N0.format(v)) });
+  }
+
+  /* ── Rentabilidad ── */
+  function rentab() {
+    const S = D.S, t = C.twr(S), an = C.annualize(t, S.length), tir = C.irr(S), y = D.years.at(-1), dd = S.reduce((a, b) => b.dd < a.dd ? b : a), ys = D.years.filter(a => a.r !== null).reverse();
+    const mx = .08, heat = r => { const a = Math.min(1, Math.abs(r) / mx), c = r >= 0 ? '--blue' : '--Fijos'; return `background:color-mix(in srgb,var(${c}) ${Math.round(8 + a * 80)}%,var(--card));color:${a > .8 ? '#fff' : 'var(--ink)'}`; };
+    const cov = D.rent12 / D.gas12;
+    return plainHero('Rentabilidad', stat('Anual desde ' + S[0].y, spct(an), 'sin contar aportaciones') + stat('Anual de tu dinero', tir === null ? '—' : spct(tir), 'TIR, según cuándo aportaste') + stat(String(y.y), spct(y.r), sgn(y.rent)) + stat('Mayor caída', pct(dd.dd), mShort(dd.ym))) +
+      `<div class="wrap grid">
+      <section class="card wide"><h2>Mes a mes</h2><p class="small soft">Azul si subió, naranja si bajó. Toca un mes para ver el detalle.</p>
+        <div class="scroll"><table class="heat"><thead><tr><th>Año</th><th>Total</th>${MES.map(m => `<th>${m.slice(0, 3)}</th>`).join('')}</tr></thead><tbody>
+        ${ys.map(a => `<tr><td>${a.y}</td><td class="yr">${spct(a.r)}</td>${MES.map((_, i) => { const s = S.find(x => x.y === a.y && x.m === i + 1); return s ? `<td><button data-month="${s.ym}" style="${heat(s.r)}" aria-label="${mName(s)}: ${spct(s.r)}">${minus(N1.format(s.r * 100))}</button></td>` : '<td></td>'; }).join('')}</tr>`).join('')}</tbody></table></div></section>
+      ${rangeBar()}
+      <section class="card wide"><h2>100 € invertidos en tu cartera</h2><p class="small soft">Frente a crecer un 6, un 7 o un 8 % anual fijo durante el mismo tiempo.</p><div class="chart tall"><canvas id="c-idx" role="img" aria-label="Crecimiento de 100 euros"></canvas></div><div id="l-idx"></div></section>
+      <section class="card"><h2>Ganado o perdido cada mes</h2><div class="chart"><canvas id="c-eur" role="img" aria-label="Rentabilidad mensual en euros"></canvas></div></section>
+      <section class="card"><h2>Caídas desde máximos</h2><p class="small soft">De la cartera, sin que influyan aportaciones ni retiradas.</p><div class="chart"><canvas id="c-dd" role="img" aria-label="Caídas desde máximos"></canvas></div></section>
+      <section class="card"><h2>Rentabilidad móvil</h2><div style="margin-top:12px">${seg('roll', [[6, '6 meses'], [12, '1 año'], [24, '2 años'], [36, '3 años']])}</div><div class="chart"><canvas id="c-roll" role="img" aria-label="Rentabilidad móvil"></canvas></div></section>
+      <section class="card"><div class="head"><h2>Lo que gana tu cartera frente a lo que gastas</h2><b>${pct(cov, 0)}</b></div><div class="track"><i style="width:${Math.max(0, Math.min(1, cov)) * 100}%"></i></div>
+        <p>En 12 meses la cartera ha dado ${sgn(D.rent12)} y has gastado ${eur(D.gas12)}.</p><p class="small soft">Es la rentabilidad total, con subidas de precio incluidas. No son rentas que cobres.</p></section></div>`;
+  }
+  function rentabCharts() {
+    const R = ranged(), lb = R.map(s => mShort(s.ym)), b0 = R[0].idx / (1 + R[0].r), e = v => N0.format(v) + '\u00a0€', my = [100, ...R.map(s => s.idx / b0 * 100)], bm = q => my.map((_, i) => 100 * Math.pow(1 + q, i / 12));
+    chart('c-idx', 'line', [mShort(addYm(R[0].ym, -1)), ...lb], [lineDs('Tu cartera', my, '--blue', { borderWidth: 3 }), ...[.08, .07, .06].map((q, i) => lineDs(q * 100 + ' % anual', bm(q), '--soft', { borderWidth: 1.4, borderDash: [[8, 5], [5, 4], [2, 3]][i] }))], { zero: false, fmt: e, ax: e });
+    $('#l-idx').innerHTML = `<p style="margin-top:12px">Al final: <b>${e(my.at(-1))}</b> en tu cartera. <span class="soft">Al 6 %, ${e(bm(.06).at(-1))}; al 7 %, ${e(bm(.07).at(-1))}; al 8 %, ${e(bm(.08).at(-1))}.</span></p>`;
+    chart('c-eur', 'bar', lb, [{ label: 'Rentabilidad', data: R.map(s => s.rent), backgroundColor: R.map(s => css(s.rent < 0 ? '--Fijos' : '--blue')), borderRadius: 3 }], { months: R, fmt: sgn });
+    chart('c-dd', 'line', lb, [lineDs('Caída', R.map(s => s.dd), '--Fijos', { fill: 'origin', backgroundColor: css('--Fijos') + '26' })], { months: R, fmt: v => pct(v), ax: v => pct(v, 0) });
+    const w = +set.roll;
+    chart('c-roll', 'line', lb, [lineDs('Rentabilidad', R.map(s => s.i < w - 1 ? null : C.twr(D.S.slice(s.i - w + 1, s.i + 1))), '--blue')], { months: R, fmt: v => v === null ? '—' : spct(v), ax: v => pct(v, 0) });
+  }
+
+  /* ── Futuro ── */
+  const YEARS = 20; let mc = null, mcKey = '';
+  function simulate() {
+    const k = [D.inv, D.cash, D.monthly, D.real, D.vol, D.goal].join();
+    if (k !== mcKey) { mc = C.monteCarlo({ ...D, years: YEARS }); mcKey = k; }
+    return mc;
+  }
+  function futuro() {
+    simulate();
+    const L = D.L, w = mc.median < 0 ? null : addMonths(L, mc.median), b = Object.entries(model.budgets).map(([y, v]) => ({ y: +y, ...v })).filter(v => v.fin && v.y > L.y);
+    const fld = (t, k, v, u, step, x = '') => `<label class="f">${t}<span class="in"><input type="number" inputmode="decimal" min="0" step="${step}" data-in="${k}" value="${v}" ${x}>${u}</span></label>`;
+    return plainHero('Futuro', stat('Objetivo', eur(D.goal), set.goal ? 'elegido por ti' : '25 veces tu gasto anual') + stat('Fecha estimada', mc.median === 0 ? 'Conseguido' : w ? cap(mName(w, false)) + ' ' + w.y : 'Más de 20 años', mc.median > 0 ? 'la mitad de las simulaciones ya ha llegado' : '') + stat('Tienes ahora', eur(D.fin), 'sin vehículos') + stat('Cubre', N1.format(D.fin / (D.gas12 / D.k * 12)) + ' años', 'de tu gasto actual')) +
+      `<div class="wrap grid">
+      <section class="card"><h2>Tus supuestos</h2><div class="fields">${fld('Rentabilidad anual', 'ret', set.ret, '%', .5, 'max="20"')}${fld('Inflación', 'infl', set.infl, '%', .5, 'max="15"')}${fld('Ahorro al mes', 'save', D.monthly, '€', 100)}${fld('Objetivo', 'goal', D.goal, '€', 10000)}</div>
+        ${set.save !== null || set.goal ? '<button class="link" data-act="auto">Volver a calcularlos con mis datos</button>' : '<p class="small soft" style="margin-top:12px">El ahorro es tu media de 12 meses y el objetivo, 25 veces tu gasto anual (regla del 4 %).</p>'}</section>
+      <section class="card"><h2>Probabilidad de haber llegado</h2><ul class="rows">${[5, 10, 15, 20].map(n => `<li><div class="row"><span>En ${n} años <span class="soft">(${L.y + n})</span></span><b>${pct(mc.prob[n * 12], 0)}</b><span class="track"><i style="width:${mc.prob[n * 12] * 100}%"></i></span></div></li>`).join('')}</ul></section>
+      <section class="card wide"><h2>Cómo puede evolucionar en 20 años</h2><p class="small soft">2.0 simulaciones en euros de hoy, con las subidas y bajadas que ha tenido tu cartera desde ${D.S[0].y} (${pct(D.vol * Math.sqrt(12))} de volatilidad anual).</p>
+        <div class="chart tall"><canvas id="c-mc" role="img" aria-label="Abanico de proyecciones a 20 años"></canvas></div>
+        <div class="scroll"><table class="fit"><thead><tr><th>Dentro de</th><th>Si va mal</th><th>Mediana</th><th>Si va bien</th></tr></thead><tbody>${[5, 10, 20].map(n => `<tr><td>${n} años</td><td>${eur(mc.bands[0][n * 12])}</td><td><b>${eur(mc.bands[2][n * 12])}</b></td><td>${eur(mc.bands[4][n * 12])}</td></tr>`).join('')}</tbody></table></div>
+        <p class="small soft" style="margin-top:10px">«Si va mal» y «si va bien» dejan fuera el 5 % peor y el 5 % mejor. Supone que inviertes todo lo que ahorras y que las cuentas mantienen su valor. No es una predicción ni un consejo de inversión.</p></section>
+      ${b.length ? `<section class="card wide"><h2>El plan de tu Excel</h2><p class="small soft">Lo que has presupuestado en cada hoja. Aquí sí entran los vehículos y son euros de cada año.</p><div class="scroll"><table><thead><tr><th>Año</th><th>Patrimonio</th><th>Aumento</th><th>Ahorro</th><th>Rentab.</th><th>Deprec.</th></tr></thead><tbody>${b.map(v => `<tr><td>${v.y}</td><td><b>${eur(v.fin)}</b></td><td>${sgn(v.fin - v.ini)}</td><td>${eur(v.aho)}</td><td>${eur(v.rent)}</td><td>${eur(v.dep)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}</div>`;
+  }
+  function futuroCharts() {
+    const B = mc.bands, pick = a => a.filter((_, i) => i % 3 === 0), n = pick(B[0]).length, lb = Array.from({ length: n }, (_, i) => { const m = addMonths(D.L, i * 3); return MES[m.m - 1].slice(0, 3) + ' ' + m.y; }), blue = css('--blue');
+    const area = (t, j, fill, a) => lineDs(t, pick(B[j]), '--blue', { borderWidth: 0, fill, backgroundColor: blue + a, pointHoverRadius: 0 });
+    chart('c-mc', 'line', lb, [lineDs('Mediana', pick(B[2]), '--blue', { borderWidth: 3 }), area('5 % mejor', 4, false, '1f'), area('1 de cada 4 va mejor', 3, 1, '1f'), area('1 de cada 4 va peor', 1, 2, '47'), area('5 % peor', 0, 3, '1f'),
+      lineDs('Objetivo', Array(n).fill(D.goal), '--Fijos', { borderDash: [6, 5], borderWidth: 1.8, pointHoverRadius: 0 })], { xt: { callback(v) { return v % 20 === 0 ? this.getLabelForValue(v).split(' ')[1] : ''; }, autoSkip: false }, y: { suggestedMax: D.goal * 1.1 } });
+  }
+
+  /* ── Hojas ── */
+  const sheet = $('#sheet');
+  function openSheet(title, html) { $('#sheet-title').textContent = title; $('#sheet-body').innerHTML = html; if (!sheet.open) sheet.showModal(); $('#sheet-body').scrollTop = 0; }
+
+  function openMonth(ym) {
+    const i = D.S.findIndex(s => s.ym === ym), s = D.S[i]; if (!s) return;
+    const list = o => `<ul class="rows">${Object.entries(o).filter(e => e[1]).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b></div></li>`).join('') || '<li><div class="row soft">Nada este mes</div></li>'}</ul>`;
+    openSheet(cap(mName(s)), `<dl class="stats">${stat('Patrimonio', eur(s.pat), s.delta === null ? '' : sgn(s.delta) + ' en el mes')}${stat('Rentabilidad', spct(s.r), sgn(s.rent))}${stat('Ahorro', sgn(s.aho), s.ing ? pct(s.aho / s.ing, 0) + ' de lo ingresado' : '')}${stat('Aportado a inversión', sgn(s.flow))}</dl>
+      ${s.notes.length ? `<h3>Lo que apuntaste</h3><div class="chips">${s.notes.map(n => `<span>${esc(n)}</span>`).join('')}</div>` : ''}
+      <h3>Gastos, ${eur(s.gas)}</h3>${list(s.gasCat)}<h3>Ingresos, ${eur(s.ing)}</h3>${list(s.ingCat)}<h3>Patrimonio</h3>${list(s.assets)}
+      <div class="acts">${i ? `<button class="btn line" data-month="${D.S[i - 1].ym}">${cap(mName(D.S[i - 1], false))}</button>` : ''}${D.S[i + 1] ? `<button class="btn line" data-month="${D.S[i + 1].ym}">${cap(mName(D.S[i + 1], false))}</button>` : ''}</div>`);
+  }
+  function openAsset(k) {
+    const R = D.S.filter(s => s.assets[k] !== undefined), c = C.classOf(k, set.map), last = R.at(-1);
+    openSheet(k, `<dl class="stats">${stat('Ahora', eur(last.assets[k]), NOMBRE[c])}${stat('Peso', pct(last.assets[k] / last.pat), 'del patrimonio')}</dl><div class="chart"><canvas id="c-asset"></canvas></div>
+      <p class="small soft" style="margin-top:12px">Saldo a fin de cada mes desde ${mShort(R[0].ym)}. Incluye aportaciones y retiradas, así que no mide la rentabilidad.</p>`);
+    chart('c-asset', 'line', R.map(s => mShort(s.ym)), [lineDs(k, R.map(s => s.assets[k]), '--' + c, { fill: 'origin', backgroundColor: css('--' + c) + '24' })]);
+  }
+  function openReview() {
+    const r = D.rev, lim = addYm(D.L.ym, -11), item = i => `<li><div class="row"><span>${i.t}</span><b>${eur(Math.abs(i.d.a[1] - i.d.b[1]))}</b><small style="grid-column:1/-1">${cap(mName({ y: +i.ym.slice(0, 4), m: +i.ym.slice(5) }))}. ${i.d.a[0]}: ${eur(i.d.a[1])}. ${i.d.b[0]}: ${eur(i.d.b[1])}.</small></div></li>`;
+    const now = r.items.filter(i => i.ym >= lim), old = r.items.filter(i => i.ym < lim);
+    openSheet('Revisión del Excel', `<p class="soft">Compara unas celdas de tu Excel con otras. Nada de esto cambia tus datos. Si es un ajuste que hiciste a propósito, puedes ignorarlo.</p>
+      ${r.unknown.length ? `<h3>Filas nuevas sin clasificar</h3><p>No sé de qué tipo son: <b>${r.unknown.map(esc).join(', ')}</b>. De momento cuentan como «${NOMBRE.Fijos}».</p><button class="link" data-act="settings">Clasificarlas en Ajustes</button>` : ''}
+      ${now.length ? `<h3>Último año</h3><ul class="rows">${now.map(item).join('')}</ul>` : ''}${old.length ? `<h3>Años anteriores</h3><ul class="rows">${old.map(item).join('')}</ul>` : ''}
+      ${!r.items.length && !r.unknown.length ? '<p style="margin-top:14px"><b>Todo cuadra.</b></p>' : ''}${model.warnings.length ? `<h3>Al leer el archivo</h3><ul class="rows">${model.warnings.map(w => `<li><div class="row">${esc(w)}</div></li>`).join('')}</ul>` : ''}`);
+  }
+  let canSave = true, dl = null;
+  function openSettings() {
+    const labels = [...new Set(model.months.flatMap(m => Object.keys(m.assets)))], when = model.loadedAt ? new Date(model.loadedAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+    openSheet('Ajustes', `<h3>Tu Excel</h3><p>${esc(model.fileName || 'Cuentas.xlsx')} <span class="soft">cargado el ${when}, con datos hasta ${mName(D.L)}</span></p>
+      <div class="acts"><button class="btn" data-act="load">Actualizar Excel</button><button class="btn line" data-act="review">Revisar datos</button>${canSave ? '<button class="btn line" data-act="csv">Descargar CSV</button>' : ''}</div>
+      <h3>Aspecto</h3><div style="margin-top:8px">${seg('theme', [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']])}</div>
+      <h3>Colchón de liquidez</h3><div class="set"><span>Objetivo</span><span class="in" style="margin:0"><input type="number" inputmode="numeric" min="0" step="500" data-in="liquid" value="${set.liquid}" aria-label="Objetivo de liquidez">€</span></div>
+      ${Object.keys(D.L.accts).map(k => `<label class="check"><span>${esc(k)} cuenta como liquidez</span><input type="checkbox" data-liq="${esc(k)}" ${set.noLiquid.includes(k) ? '' : 'checked'}></label>`).join('')}
+      <h3>Tipo de cada activo</h3><p class="small soft">Se deduce del nombre de la fila. Cámbialo si alguno no es correcto.</p>
+      ${labels.map(k => `<div class="set"><span>${esc(k)}</span><select class="sel" data-map="${esc(k)}" aria-label="Tipo de ${esc(k)}">${C.CLASES.map(c => `<option value="${c}" ${C.classOf(k, set.map) === c ? 'selected' : ''}>${NOMBRE[c]}</option>`).join('')}</select></div>`).join('')}
+      <h3>Borrar datos</h3><p class="small soft">Quita de este dispositivo lo leído del Excel y tus ajustes. El archivo original no se toca.</p>
+      <div class="acts" id="wipe"><button class="btn danger" data-act="wipe">Borrar de este dispositivo</button></div>`);
+  }
+
+  /* ── Pintar ── */
+  const VIEWS = { inicio: [inicio, hero], cartera: [cartera, carteraCharts], flujo: [flujo, flujoCharts], rentab: [rentab, rentabCharts], futuro: [futuro, futuroCharts] };
+  function theme() {
+    const root = document.documentElement, sys = root.dataset.theme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
+    root.classList.toggle('dark', (set.theme === 'auto' ? sys : set.theme) === 'dark');
+  }
+  function render(top) {
+    killCharts(); if (!model) return; D = derive();
+    if (!D) return fail('He leído el archivo, pero no hay ningún mes cerrado con datos.');
+    const [html, after] = VIEWS[set.tab] || VIEWS.inicio, y = scrollY;
+    $('#welcome').hidden = true; $('#app').hidden = false;
+    $('#main').innerHTML = html(); $$('.nav button').forEach(b => b.dataset.tab === set.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+    after(); scrollTo(0, top ? 0 : y);
+  }
+  let tId; const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tId); tId = setTimeout(() => e.classList.remove('on'), 3200); };
+  function fail(t) { if (D && !$('#app').hidden) return toast(t); $('#app').hidden = true; $('#welcome').hidden = false; const e = $('#error'); e.textContent = t; e.hidden = false; }
+
+  /* ── Cargar Excel ── */
+  const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('No se ha podido cargar el lector de Excel. Comprueba la conexión y vuelve a probar.')); document.head.append(s); });
+  async function load(file) {
+    if (!file) return;
+    if (!/\.xls[xm]?$/i.test(file.name)) return fail('Ese archivo no es un Excel. Elige tu Cuentas.xlsx.');
+    toast('Leyendo el Excel…');
+    try {
+      if (!window.XLSX) await script('xlsx.full.min.js');
+      const m = window.VisorParser.parseWorkbook(window.XLSX, new Uint8Array(await file.arrayBuffer()));
+      if (!C.split(m).closed.length) throw new Error('He leído el archivo, pero no hay ningún mes cerrado con datos.');
+      m.fileName = file.name; m.loadedAt = Date.now(); model = m; $('#error').hidden = true;
+      const ok = write(LS_DATA, m); if (sheet.open) sheet.close(); render(true);
+      toast(ok ? `Listo: datos hasta ${mName(D.L)}` : 'Listo. Este navegador no deja guardarlos: tendrás que elegir el Excel cada vez.');
+    } catch (e) { console.error(e); fail(/password|encrypt/i.test(e.message) ? 'El Excel tiene contraseña. Guárdalo sin ella y vuelve a probar.' : e.message); }
+  }
+
+  async function csv() {
+    const n = v => String(Math.round((v ?? 0) * 100) / 100).replace('.', ','), cl = C.CLASES;
+    const rows = [['Mes', 'Ingresos', 'Gastos', 'Ahorro', 'Aportado', 'Rentabilidad €', 'Rentabilidad %', 'Invertido', 'Patrimonio', 'Caída %', ...cl.map(c => NOMBRE[c])], ...D.S.map(s => [s.ym, ...[s.ing, s.gas, s.aho, s.flow, s.rent, s.r * 100, s.inv, s.pat, s.dd * 100, ...cl.map(c => s.b[c])].map(n)])];
+    const data = '\ufeff' + rows.map(r => r.join(';')).join('\r\n'), filename = 'visor-patrimonial.csv';
+    if (dl) { try { await dl.save({ filename, data }); } catch { toast('No se ha descargado el archivo'); } return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' })); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  /* ── Eventos ── */
+  const ACT = {
+    load: () => $('#file').click(), close: () => sheet.close(), settings: openSettings, review: openReview, csv,
+    hide: () => { set.hide = !set.hide; save(); render(); },
+    auto: () => { set.save = null; set.goal = null; save(); render(); },
+    wipe: () => { $('#wipe').innerHTML = '<button class="btn danger" data-act="wipe2">Sí, borrar</button><button class="btn line" data-act="settings">Cancelar</button>'; },
+    wipe2: () => { try { localStorage.removeItem(LS_DATA); localStorage.removeItem(LS_SET); } catch { /* sin almacenamiento */ } location.reload(); }
+  };
+  document.addEventListener('click', e => {
+    if (e.target === sheet) return sheet.close();
+    const b = e.target.closest('button,tr[data-ym]'); if (!b) return; const d = b.dataset;
+    if (d.act) ACT[d.act]();
+    else if (d.tab) { set.tab = d.tab; save(); render(true); }
+    else if (d.month || d.ym) openMonth(d.month || d.ym);
+    else if (d.asset) openAsset(d.asset);
+    else if (d.year) { catYear = +d.year; render(); }
+    else if (d.set) { set[d.set] = d.v; save(); theme(); render(); if (sheet.open) $$(`[data-set="${d.set}"]`, sheet).forEach(x => x.setAttribute('aria-pressed', x.dataset.v === d.v)); else { const f = $(`[data-set="${d.set}"][data-v="${d.v}"]`); f && f.focus({ preventScroll: true }); } }
+  });
+  document.addEventListener('change', e => {
+    const t = e.target, d = t.dataset;
+    if (t.id === 'file') { load(t.files[0]); t.value = ''; return; }
+    if (d.in) {
+      if (d.in === 'from' || d.in === 'to') { const R = ranged(); set.from = R[0].ym; set.to = R.at(-1).ym; set[d.in] = t.value; }
+      else { const v = parseFloat(t.value), max = +t.max || Infinity; if (isNaN(v)) { if (d.in === 'save' || d.in === 'goal') set[d.in] = null; } else set[d.in] = Math.max(0, Math.min(max, v)); if (d.in === 'goal' && !set.goal) set.goal = null; }
+    } else if (d.map) set.map[d.map] = t.value;
+    else if (d.liq) set.noLiquid = t.checked ? set.noLiquid.filter(x => x !== d.liq) : [...set.noLiquid, d.liq];
+    else return;
+    save(); render();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.in input')) e.target.blur(); });
+  document.addEventListener('dragover', e => e.preventDefault());
+  document.addEventListener('drop', e => { e.preventDefault(); load(e.dataTransfer.files[0]); });
+  let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; if (model && set.tab === 'inicio') hero(); } });
+  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => { theme(); render(); });
+  new MutationObserver(() => { theme(); render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  /* ── Arranque ── */
+  if (window.claude && window.claude.use) { canSave = false; window.claude.use('downloads').then(x => { dl = x; canSave = !!x; }).catch(() => {}); }
+  try { ['visorPatrimonial_v37', 'visorCatMap_v2'].forEach(k => localStorage.removeItem(k)); } catch { /* datos de la versión anterior, mal calculados */ }
+  theme();
+  const saved = read(LS_DATA); if (saved && saved.v === 4) { model = saved; render(true); }
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
