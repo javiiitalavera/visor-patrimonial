@@ -1,6 +1,6 @@
-# Visor Patrimonial 4.1
+# Visor Patrimonial 4.2
 
-App web que lee tu Excel de cuentas y muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: el Excel se lee en el navegador y los datos se guardan solo en ese dispositivo.
+App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Performance. Muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: los archivos se leen en el navegador y los datos se guardan solo en ese dispositivo.
 
 ## Archivos
 
@@ -10,6 +10,7 @@ App web que lee tu Excel de cuentas y muestra patrimonio, cartera, gastos, renta
 | `app.js` | Pantallas, gráficos y ajustes |
 | `parser.js` | Lectura del Excel |
 | `calc.js` | Cálculos: rentabilidad, reparto, simulación, revisión |
+| `pp.js` | Lectura de Portfolio Performance y cálculo de posiciones |
 | `lock.js` | Código, Face ID y cifrado de lo guardado |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Icono en el móvil y uso sin conexión |
 | `chart.umd.min.js`, `xlsx.full.min.js`, `figtree.woff2` | Librerías y tipo de letra, incluidas para no depender de internet |
@@ -28,6 +29,14 @@ App web que lee tu Excel de cuentas y muestra patrimonio, cartera, gastos, renta
 - **TIR**: tiene en cuenta cuándo entró cada euro.
 - **Caídas**: sobre la rentabilidad encadenada, no sobre el saldo.
 - **Proyección**: 2.000 simulaciones en euros de hoy. Solo varía lo invertido; los vehículos no entran.
+
+## Portfolio Performance
+
+- Admite `.xml` (normal y con id) y `.portfolio` (binario, XML comprimido y con contraseña). La contraseña no se guarda.
+- Coste FIFO por cartera con comisiones e impuestos de compra, resultado total y TIR, con las mismas reglas que el programa. Comprobado con sus pruebas oficiales.
+- De los precios solo se guarda el de cada fin de mes y el último.
+- Los cambios de divisa son los del BCE, a través de `api.frankfurter.dev`. Es la única conexión que hace la app, y solo envía divisas y fechas. Sin conexión se usan los cambios anotados en las operaciones.
+- Los valores sin operaciones y con historial de precios, como un índice, sirven para comparar en Rentabilidad.
 
 ## Bloqueo
 
