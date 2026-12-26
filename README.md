@@ -1,4 +1,4 @@
-# Visor Patrimonial 4
+# Visor Patrimonial 4.1
 
 App web que lee tu Excel de cuentas y muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: el Excel se lee en el navegador y los datos se guardan solo en ese dispositivo.
 
@@ -10,6 +10,7 @@ App web que lee tu Excel de cuentas y muestra patrimonio, cartera, gastos, renta
 | `app.js` | Pantallas, gráficos y ajustes |
 | `parser.js` | Lectura del Excel |
 | `calc.js` | Cálculos: rentabilidad, reparto, simulación, revisión |
+| `lock.js` | Código, Face ID y cifrado de lo guardado |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Icono en el móvil y uso sin conexión |
 | `chart.umd.min.js`, `xlsx.full.min.js`, `figtree.woff2` | Librerías y tipo de letra, incluidas para no depender de internet |
 
@@ -27,3 +28,10 @@ App web que lee tu Excel de cuentas y muestra patrimonio, cartera, gastos, renta
 - **TIR**: tiene en cuenta cuándo entró cada euro.
 - **Caídas**: sobre la rentabilidad encadenada, no sobre el saldo.
 - **Proyección**: 2.000 simulaciones en euros de hoy. Solo varía lo invertido; los vehículos no entran.
+
+## Bloqueo
+
+- Se activa en Ajustes. Con él, datos y ajustes se guardan cifrados (AES-GCM) en el dispositivo.
+- La clave de cifrado se abre con el código o con Face ID / Touch ID (WebAuthn con la extensión PRF, iOS 18 o posterior). Face ID está ligado al dominio: si cambia la dirección de la app, hay que activarlo de nuevo.
+- Un código de 4 números frena a quien coja el móvil desbloqueado. No resistiría a un experto con una copia de los datos.
+- Si se olvida, se borra lo guardado y se vuelve a cargar el Excel.

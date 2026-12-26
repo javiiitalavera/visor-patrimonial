@@ -1,7 +1,7 @@
-/* Visor Patrimonial v4 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v4.1 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
-  const C = window.VisorCalc, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
+  const C = window.VisorCalc, K = window.VisorLock, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
   const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const NOMBRE = { RV: 'Renta variable', RF: 'Renta fija', Oro: 'Oro', Cash: 'Cuentas', Fijos: 'Vehículos y otros' };
   const LS_DATA = 'visor_v4_datos', LS_SET = 'visor_v4_ajustes';
@@ -11,7 +11,14 @@
   const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   let set = { ...DEF, ...(read(LS_SET) || {}) }, model = null, D = null, charts = [], catYear = null;
-  const save = () => write(LS_SET, set);
+  /* Sin código, datos y ajustes se guardan tal cual. Con código, todo va cifrado y fuera solo queda el aspecto. */
+  let queue = Promise.resolve();
+  const persist = () => queue = queue.then(async () => {
+    if (!K.on) return write(LS_SET, set) && (!model || write(LS_DATA, model));
+    if (!K.isOpen) return true;
+    const e = await K.encrypt({ model, set }); return write(LS_DATA, e) && write(LS_SET, { theme: set.theme });
+  }).catch(() => false);
+  const save = () => { if (K.on) persist(); else write(LS_SET, set); };
 
   /* ── Formato ── */
   const nf = (d = 0) => new Intl.NumberFormat('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: 'always' });
@@ -95,10 +102,10 @@
     gear: '<svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
     next: '<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>'
   };
-  const bar = t => `<div class="bar"><h1>${t}</h1>
+  const bar = t => { $('#top-title').textContent = t; $('#top-acts').innerHTML = `
     <button class="icon" data-act="hide" aria-pressed="${set.hide}" aria-label="${set.hide ? 'Mostrar importes' : 'Ocultar importes'}">${set.hide ? icons.off : icons.eye}</button>
     <button class="icon" data-act="load" aria-label="Actualizar el Excel">${icons.up}</button>
-    <button class="icon" data-act="settings" aria-label="Ajustes">${icons.gear}</button></div>`;
+    <button class="icon" data-act="settings" aria-label="Ajustes">${icons.gear}</button>`; return ''; };
   const stat = (t, v, s = '') => `<div><dt>${t}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`;
   const plainHero = (t, stats) => `<header class="hero plain"><div class="wrap">${bar(t)}<dl class="stats">${stats}</dl></div></header>`;
 
@@ -321,6 +328,7 @@
     openSheet('Ajustes', `<h3>Tu Excel</h3><p>${esc(model.fileName || 'Cuentas.xlsx')} <span class="soft">cargado el ${when}, con datos hasta ${mName(D.L)}</span></p>
       <div class="acts"><button class="btn" data-act="load">Actualizar Excel</button><button class="btn line" data-act="review">Revisar datos</button>${canSave ? '<button class="btn line" data-act="csv">Descargar CSV</button>' : ''}</div>
       <h3>Aspecto</h3><div style="margin-top:8px">${seg('theme', [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']])}</div>
+      <h3>Bloqueo</h3>${lockSettings()}
       <h3>Colchón de liquidez</h3><div class="set"><span>Objetivo</span><span class="in" style="margin:0"><input type="number" inputmode="numeric" min="0" step="500" data-in="liquid" value="${set.liquid}" aria-label="Objetivo de liquidez">€</span></div>
       ${Object.keys(D.L.accts).map(k => `<label class="check"><span>${esc(k)} cuenta como liquidez</span><input type="checkbox" data-liq="${esc(k)}" ${set.noLiquid.includes(k) ? '' : 'checked'}></label>`).join('')}
       <h3>Tipo de cada activo</h3><p class="small soft">Se deduce del nombre de la fila. Cámbialo si alguno no es correcto.</p>
@@ -338,26 +346,28 @@
   function render(top) {
     killCharts(); if (!model) return; D = derive();
     if (!D) return fail('He leído el archivo, pero no hay ningún mes cerrado con datos.');
+    document.documentElement.classList.remove('unready');
     const [html, after] = VIEWS[set.tab] || VIEWS.inicio, y = scrollY;
     $('#welcome').hidden = true; $('#app').hidden = false;
     $('#main').innerHTML = html(); $$('.nav button').forEach(b => b.dataset.tab === set.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
     after(); scrollTo(0, top ? 0 : y);
   }
   let tId; const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tId); tId = setTimeout(() => e.classList.remove('on'), 3200); };
-  function fail(t) { if (D && !$('#app').hidden) return toast(t); $('#app').hidden = true; $('#welcome').hidden = false; const e = $('#error'); e.textContent = t; e.hidden = false; }
+  function fail(t) { if (D && !$('#app').hidden) return toast(t); blank(); $('#app').hidden = true; $('#welcome').hidden = false; const e = $('#error'); e.textContent = t; e.hidden = false; }
 
   /* ── Cargar Excel ── */
   const script = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('No se ha podido cargar el lector de Excel. Comprueba la conexión y vuelve a probar.')); document.head.append(s); });
   async function load(file) {
-    if (!file) return;
+    donePicking(); if (!file || (K.on && !K.isOpen)) return;
     if (!/\.xls[xm]?$/i.test(file.name)) return fail('Ese archivo no es un Excel. Elige tu Cuentas.xlsx.');
     toast('Leyendo el Excel…');
     try {
       if (!window.XLSX) await script('xlsx.full.min.js');
       const m = window.VisorParser.parseWorkbook(window.XLSX, new Uint8Array(await file.arrayBuffer()));
       if (!C.split(m).closed.length) throw new Error('He leído el archivo, pero no hay ningún mes cerrado con datos.');
+      if (K.on && !K.isOpen) return; // se bloqueó mientras leía
       m.fileName = file.name; m.loadedAt = Date.now(); model = m; $('#error').hidden = true;
-      const ok = write(LS_DATA, m); if (sheet.open) sheet.close(); render(true);
+      const ok = await persist(); if (!model) return; if (sheet.open) sheet.close(); render(true);
       toast(ok ? `Listo: datos hasta ${mName(D.L)}` : 'Listo. Este navegador no deja guardarlos: tendrás que elegir el Excel cada vez.');
     } catch (e) { console.error(e); fail(/password|encrypt/i.test(e.message) ? 'El Excel tiene contraseña. Guárdalo sin ella y vuelve a probar.' : e.message); }
   }
@@ -370,18 +380,122 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' })); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
+  /* ── Bloqueo ── */
+  const face = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v4h-1M9 15.5a4.5 4.5 0 0 0 6 0"/></svg>';
+  const del = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11v12H9l-5.5-6zM12 9.5l5 5M17 9.5l-5 5"/></svg>';
+  let bioOk = false, picking = 0, hiddenAt = 0, pin = '', first = '', mode = '', then = null, busy = false, tick = 0;
+  K.bioAvailable().then(v => { bioOk = v; });
+  const donePicking = () => setTimeout(() => { picking = 0; }, 3000); // la vuelta desde Archivos puede avisar un poco después
+  const blank = () => { document.documentElement.classList.add('unready'); $('#top-title').textContent = ''; $('#top-acts').innerHTML = ''; };
+
+  function lockSettings() {
+    if (!K.possible) return '<p class="small soft">Este navegador no permite poner un código.</p>';
+    if (!K.on) return `<p class="small soft">Pide un código de 4 números${bioOk ? ` o ${K.bioName()}` : ''} al abrir la app y guarda tus datos cifrados.</p><div class="acts"><button class="btn" data-act="pinNew">Poner código</button></div>`;
+    return `${bioOk || K.bio ? `<label class="check"><span>Abrir con ${K.bioName()}</span><input type="checkbox" data-bio ${K.bio ? 'checked' : ''}></label>` : ''}
+      <p class="small soft" style="margin:12px 0 6px">Al salir de la app, pedirlo otra vez después de</p>
+      <div class="seg" role="group">${[[0, 'Siempre'], [60, '1 minuto'], [300, '5 minutos']].map(([v, t]) => `<button data-after="${v}" aria-pressed="${K.after === v}">${t}</button>`).join('')}</div>
+      <div class="acts"><button class="btn line" data-act="lockNow">Bloquear ahora</button><button class="btn line" data-act="pinChange">Cambiar código</button><button class="btn line" data-act="pinOff">Quitar código</button></div>`;
+  }
+
+  const TXT = { unlock: ['Escribe tu código', ''], check: ['Escribe tu código actual', ''], new: ['Elige un código', '4 números que recuerdes'], again: ['Repite el código', ''] };
+  function lockScreen(m, next) {
+    mode = m; then = next || null; pin = ''; busy = false; if (sheet.open) sheet.close();
+    $('#lock').hidden = false; $('#app').inert = $('#welcome').inert = $('#top').inert = true;
+    $('#lock-title').textContent = TXT[m][0]; say(TXT[m][1]);
+    $('#lock-dots').hidden = false; $('#lock-keys').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-key="${n}">${n}</button>`).join('')
+      + (m === 'unlock' && K.bio ? `<button class="pl" data-key="bio" aria-label="Abrir con ${K.bioName()}">${face}</button>` : '<span></span>') + `<button data-key="0">0</button><button class="pl" data-key="del" aria-label="Borrar">${del}</button>`;
+    $('#lock-more').innerHTML = m === 'unlock' ? '<button class="link" data-act="forgot">He olvidado el código</button>' : '<button class="link" data-act="lockCancel">Cancelar</button>';
+    dots(); hold();
+  }
+  const say = (t, bad) => { const e = $('#lock-msg'); e.textContent = t; e.classList.toggle('bad', !!bad); };
+  const dots = () => $$('#lock-dots i').forEach((d, i) => d.classList.toggle('on', i < pin.length));
+  function hideLock() { $('#lock').hidden = true; $('#lock-keys').innerHTML = ''; $('#app').inert = $('#welcome').inert = $('#top').inert = false; mode = ''; clearInterval(tick); }
+  function hold() {
+    clearInterval(tick); if (mode !== 'unlock' && mode !== 'check') return;
+    const f = () => { const w = K.wait(); $$('#lock-keys button').forEach(b => { if (b.dataset.key !== 'bio') b.disabled = w > 0; });
+      if (w) say(`Demasiados intentos. Prueba en ${w > 90 ? Math.ceil(w / 60) + ' minutos' : w + ' segundos'}.`, true); else { clearInterval(tick); if (/^Demasiados/.test($('#lock-msg').textContent)) say(''); } };
+    if (K.wait()) { f(); tick = setInterval(f, 1000); }
+  }
+  function wrong(t) { const d = $('#lock-dots'); d.classList.remove('bad'); void d.offsetWidth; d.classList.add('bad'); pin = ''; dots(); say(t, true); hold(); }
+
+  async function press(k) {
+    if (busy || !mode) return;
+    if (k === 'bio') return byBio();
+    if (k === 'del') { pin = pin.slice(0, -1); return dots(); }
+    if (pin.length > 3 || ((mode === 'unlock' || mode === 'check') && K.wait())) return;
+    pin += k; dots(); if (pin.length < 4) return;
+    busy = true; const p = pin;
+    await new Promise(r => setTimeout(r, 90));
+    try {
+      if (mode === 'new') { first = p; lockScreen('again', then); }
+      else if (mode === 'again') {
+        if (p !== first) { lockScreen('new', then); wrong('No coinciden. Elígelo otra vez.'); }
+        else { first = ''; const fresh = !K.on; await K.setPin(p); await persist(); if (fresh && bioOk) offerBio(); else { hideLock(); openSettings(); toast('Código guardado'); } }
+      } else if (await K.tryPin(p)) { const n = then; if (mode === 'unlock') await enter(); else { hideLock(); n && await n(); } }
+      else wrong('Ese no es el código.');
+    } catch (e) { console.error(e); wrong('No se ha podido completar. Prueba otra vez.'); }
+    busy = false;
+  }
+  async function byBio(auto) {
+    if (busy) return; busy = true;
+    try { if (await K.tryBio()) await enter(); else say('Usa tu código.'); }
+    catch (e) { if (!auto) say(e.name === 'NotAllowedError' ? 'Cancelado. Usa tu código o prueba otra vez.' : `No he podido usar ${K.bioName()}. Usa tu código.`); }
+    busy = false;
+  }
+  /** Tras acertar: descifra lo guardado y pinta. Si nunca se cerró del todo, sigue donde estaba. */
+  async function enter() {
+    const o = read(LS_DATA);
+    if (o && o.enc) { const d = await K.decrypt(o); model = d.model; set = { ...DEF, ...d.set }; }
+    else if (o && o.v === 4) { model = o; await persist(); } // quedó sin cifrar por un cierre a medias
+    hideLock(); theme(); if (model) render(true); else { blank(); $('#welcome').hidden = false; }
+  }
+  async function lockNow() {
+    await queue; killCharts(); model = D = mc = null; mcKey = ''; K.close(); $('#main').innerHTML = ''; $('#sheet-body').innerHTML = ''; $('#app').hidden = $('#welcome').hidden = true; blank();
+    lockScreen('unlock'); if (K.bio && !document.hidden) setTimeout(() => byBio(true), 250);
+  }
+  function offerBio() {
+    mode = ''; $('#lock-title').textContent = `¿Abrir también con ${K.bioName()}?`; say('Así no tendrás que escribir el código. Seguirá sirviendo si falla.');
+    $('#lock-dots').hidden = true; $('#lock-keys').innerHTML = ''; $('#lock-more').innerHTML = `<button class="btn mint" data-act="bioOn">Activar ${K.bioName()}</button><button class="link" data-act="bioLater">Ahora no</button>`;
+  }
+  async function bioOn() {
+    picking = Date.now(); // el aviso del sistema no cuenta como salir de la app
+    try { await K.addBio(); toast(`${K.bioName()} activado`); }
+    catch (e) { toast(e.name === 'NotAllowedError' ? 'Cancelado. Puedes activarlo en Ajustes.' : e.message === 'prf' ? 'Este dispositivo no es compatible. Sigue usando el código.' : `No se ha podido activar ${K.bioName()}.`); }
+    picking = 0;
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!K.on || !K.isOpen) return;
+    if (document.hidden) { hiddenAt = Date.now(); $('#veil').hidden = false; return; }
+    const away = Date.now() - hiddenAt, choosing = picking && Date.now() - picking < 300000;
+    if (!choosing && away >= K.after * 1000) lockNow();
+    $('#veil').hidden = true;
+  });
+  document.addEventListener('keydown', e => {
+    if (!mode || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); else if (e.key === 'Escape' && mode !== 'unlock') ACT.lockCancel();
+  });
+
   /* ── Eventos ── */
   const ACT = {
-    load: () => $('#file').click(), close: () => sheet.close(), settings: openSettings, review: openReview, csv,
+    pinNew: () => lockScreen('new'), pinChange: () => lockScreen('check', () => lockScreen('new')),
+    pinOff: () => lockScreen('check', async () => { K.remove(); await persist(); openSettings(); toast('Código quitado'); }),
+    lockNow, lockCancel: () => { first = ''; hideLock(); openSettings(); },
+    bioOn: async () => { await bioOn(); hideLock(); openSettings(); }, bioLater: () => { hideLock(); openSettings(); toast('Código guardado'); },
+    forgot: () => { mode = ''; $('#lock-title').textContent = 'Empezar de cero'; say('Sin el código no se puede leer lo guardado. Se borrará de este dispositivo y tendrás que volver a elegir tu Excel.');
+      $('#lock-dots').hidden = true; $('#lock-keys').innerHTML = ''; $('#lock-more').innerHTML = '<button class="btn danger" data-act="wipe2">Borrar y empezar</button><button class="link" data-act="back">Volver</button>'; },
+    back: () => lockScreen('unlock'),
+    load: () => { picking = Date.now(); $('#file').click(); }, close: () => sheet.close(), settings: openSettings, review: openReview, csv,
     hide: () => { set.hide = !set.hide; save(); render(); },
     auto: () => { set.save = null; set.goal = null; save(); render(); },
     wipe: () => { $('#wipe').innerHTML = '<button class="btn danger" data-act="wipe2">Sí, borrar</button><button class="btn line" data-act="settings">Cancelar</button>'; },
-    wipe2: () => { try { localStorage.removeItem(LS_DATA); localStorage.removeItem(LS_SET); } catch { /* sin almacenamiento */ } location.reload(); }
+    wipe2: () => { try { localStorage.removeItem(LS_DATA); localStorage.removeItem(LS_SET); K.remove(); } catch { /* sin almacenamiento */ } location.reload(); }
   };
   document.addEventListener('click', e => {
     if (e.target === sheet) return sheet.close();
     const b = e.target.closest('button,tr[data-ym]'); if (!b) return; const d = b.dataset;
+    if (d.key) { press(d.key); return; }
     if (d.act) ACT[d.act]();
+    else if (d.after) { K.setAfter(+d.after); $$('[data-after]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
     else if (d.tab) { set.tab = d.tab; save(); render(true); }
     else if (d.month || d.ym) openMonth(d.month || d.ym);
     else if (d.asset) openAsset(d.asset);
@@ -391,6 +505,7 @@
   document.addEventListener('change', e => {
     const t = e.target, d = t.dataset;
     if (t.id === 'file') { load(t.files[0]); t.value = ''; return; }
+    if (d.bio !== undefined) { const on = t.checked; (on ? bioOn() : Promise.resolve(K.dropBio())).then(() => { t.checked = K.bio; }); return; }
     if (d.in) {
       if (d.in === 'from' || d.in === 'to') { const R = ranged(); set.from = R[0].ym; set.to = R.at(-1).ym; set[d.in] = t.value; }
       else { const v = parseFloat(t.value), max = +t.max || Infinity; if (isNaN(v)) { if (d.in === 'save' || d.in === 'goal') set[d.in] = null; } else set[d.in] = Math.max(0, Math.min(max, v)); if (d.in === 'goal' && !set.goal) set.goal = null; }
@@ -401,7 +516,8 @@
   });
   document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.in input')) e.target.blur(); });
   document.addEventListener('dragover', e => e.preventDefault());
-  document.addEventListener('drop', e => { e.preventDefault(); load(e.dataTransfer.files[0]); });
+  document.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) load(e.dataTransfer.files[0]); });
+  $('#file').addEventListener('cancel', donePicking);
   let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; if (model && set.tab === 'inicio') hero(); } });
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => { theme(); render(); });
   new MutationObserver(() => { theme(); render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -409,7 +525,7 @@
   /* ── Arranque ── */
   if (window.claude && window.claude.use) { canSave = false; window.claude.use('downloads').then(x => { dl = x; canSave = !!x; }).catch(() => {}); }
   try { ['visorPatrimonial_v37', 'visorCatMap_v2'].forEach(k => localStorage.removeItem(k)); } catch { /* datos de la versión anterior, mal calculados */ }
-  theme();
-  const saved = read(LS_DATA); if (saved && saved.v === 4) { model = saved; render(true); }
+  theme(); blank();
+  if (K.on) lockNow(); else { const saved = read(LS_DATA); if (saved && saved.v === 4) { model = saved; render(true); } }
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

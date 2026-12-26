@@ -9,13 +9,18 @@
   <meta name="theme-color" content="#10244A">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Patrimonio">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+
+<!-- Barra fija y opaca: iOS toma de aquí el color de la barra de estado. No usar "black-translucent",
+     ni transparencias o backdrop-filter en ella: volvería el degradado (iOS 26 y posteriores). -->
+<header class="top" id="top"><div class="wrap">
+  <h1 id="top-title"></h1><div id="top-acts"></div>
+</div></header>
 
 <input id="file" type="file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 
@@ -43,6 +48,17 @@
   <main id="main" tabindex="-1"></main>
 </div>
 
+<div id="lock" class="lock" hidden>
+  <div class="lock-in" role="group" aria-labelledby="lock-title">
+    <img src="icons/icon-192.png" alt="" width="60" height="60">
+    <h1 id="lock-title"></h1><p id="lock-msg" role="status"></p>
+    <div class="dots" id="lock-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="keys" id="lock-keys"></div>
+    <div id="lock-more"></div>
+  </div>
+</div>
+<div id="veil" class="veil" hidden></div>
+
 <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
   <header><h2 id="sheet-title"></h2><button class="icon" data-act="close" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
   <div id="sheet-body"></div>
@@ -52,6 +68,7 @@
 <script src="chart.umd.min.js"></script>
 <script src="parser.js"></script>
 <script src="calc.js"></script>
+<script src="lock.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
