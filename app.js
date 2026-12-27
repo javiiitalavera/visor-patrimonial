@@ -1,4 +1,4 @@
-/* Visor Patrimonial v4.9 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v4.9.1 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -269,11 +269,11 @@
         <p class="small soft" style="margin-top:14px">Se lee en este dispositivo. De internet solo descarga el cambio de divisas.</p></section></div>`;
     deriveX(); const all = X.pos, open = all.filter(p => p.open), gone = all.filter(p => !p.open).sort((a, b) => b.total - a.total), { L, T } = groups(open), cost = C.sum(open.map(p => p.cost)), y0 = pp.today.slice(0, 4);
     const from = `${+y0 - 1}${pp.today.slice(4)}`, div12 = C.sum(pp.tx.filter(t => t.t === 'A_DIVIDENDS' && t.d > from).map(t => t.v + (t.x || 0))), noPx = open.filter(p => !p.value), short = all.filter(p => p.short);
-    const old = open.filter(p => p.s.pd && (Date.parse(pp.today) - Date.parse(p.s.pd)) / 864e5 > 10), days = (Date.now() - pp.loadedAt) / 864e5;
+    const old = open.filter(p => p.s.pd && (Date.parse(pp.today) - Date.parse(p.s.pd)) / 864e5 > 10), days = (Date.now() - pp.loadedAt) / 864e5, noFx = pp.missing.filter(c => pp.sec.some(s => !s.idx && s.cur === c) || pp.accts.some(a => a.cur === c)); // los valores que solo sigues no cuentan
     const row = ({ p, v }) => { const g = p.gain * (p.value ? v / p.value : 0); return `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(nick(p.s))}</span><b>${eur(v)}</b><small>${pct(v / T)} del total</small><small><span class="${tone(g)}">${sgn(g)}</span>, ${set.sort === 'irr' ? (p.irr === null ? 'TIR —' : 'TIR ' + spct(p.irr)) : spct(p.gainPct)}</small></button></li>`; };
     return plainHero('Cartera', stat('Valor', eur(T), day(pp.today)) + stat('Ganancia latente', sgn(T - cost), spct(cost ? T / cost - 1 : null)) + stat('Dividendos', eur(div12), 'brutos, 12 meses') + stat('Ya realizado', sgn(C.sum(all.map(p => p.total)) - (T - cost)), 'con dividendos')) +
       `<div class="wrap grid">${viewBar()}
-      ${noPx.length || short.length || pp.missing.length ? `<div class="notice wide" style="display:block">${[noPx.length ? `Sin precio: ${noPx.map(p => esc(p.s.n)).join(', ')}.` : '', short.length ? `Más títulos vendidos que comprados: ${short.map(p => esc(p.s.n)).join(', ')}.` : '', pp.missing.length ? `Sin cambio de divisa: ${pp.missing.map(esc).join(', ')}.` : ''].filter(Boolean).join(' ')}</div>` : ''}
+      ${noPx.length || short.length || noFx.length ? `<div class="notice wide" style="display:block">${[noPx.length ? `Sin precio: ${noPx.map(p => esc(p.s.n)).join(', ')}.` : '', short.length ? `Más títulos vendidos que comprados: ${short.map(p => esc(p.s.n)).join(', ')}.` : '', noFx.length ? `Sin cambio de divisa: ${noFx.map(esc).join(', ')}.` : ''].filter(Boolean).join(' ')}</div>` : ''}
       ${days > 30 ? `<button class="notice wide" data-act="load"><span>Estos precios son de hace ${Math.floor(days)} días. Elige el archivo actualizado</span>${icons.next}</button>` : ''}
       <section class="card"><h2>Tus ${open.length} posiciones</h2><p class="small soft">Leído el ${when(pp.loadedAt)}${old.length ? `. ${old.length} sin precio reciente` : ''}</p>
         <div class="pick"><label>Agrupar por<select class="sel" data-in="group"><option value="nada">Sin agrupar</option><option value="cartera" ${set.group === 'cartera' ? 'selected' : ''}>Cartera</option>${pp.tax.filter(t => t.c.some(c => c.a.length)).map(t => `<option value="t:${esc(t.n)}" ${set.group === 't:' + t.n ? 'selected' : ''}>${esc(t.n)}</option>`).join('')}</select></label>

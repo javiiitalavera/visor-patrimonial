@@ -164,7 +164,8 @@
       if (!c || c === r.base) return 1; const m = MINOR[c]; if (m) return rate(m[0], d) * m[1];
       const a = rates[c] && rates[c].length ? rates[c] : own[c]; if (a !== rates[c]) local.add(c); const x = a && upTo(a, d); if (!x) { missing.add(c); return NaN; } return x[1];
     };
-    return { to: (v, c, d) => v / rate(c, d), missing, local };
+    const has = c => { const k = MINOR[c] ? MINOR[c][0] : c; return !k || k === r.base || !!((rates[k] && rates[k].length) || own[k]); };
+    return { to: (v, c, d) => v / rate(c, d), has, missing, local };
   }
 
   /* ── Reducir ── */
@@ -175,7 +176,7 @@
     r.securities.forEach(s => s.prices.sort((a, b) => a[0] < b[0] ? -1 : 1));
     const first = needs(r).from, months = []; { let y = +first.slice(0, 4), m = +first.slice(5, 7); for (;;) { const e = eom(y, m); if (e >= today) break; months.push(e.slice(0, 7)); if (++m > 12) { m = 1; y++; } if (months.length > 900) break; } }
     const keep = [], map = {};
-    r.securities.forEach((s, i) => { if (s.target) return; if (used.has(i) || (s.prices.length > 200 && !s.retired)) { map[i] = keep.length; keep.push(i); } });
+    r.securities.forEach((s, i) => { if (s.target) return; if (used.has(i) || (s.prices.length > 200 && !s.retired && fx.has(s.cur))) { map[i] = keep.length; keep.push(i); } });
     const val = (s, d) => { const p = priceAt(s, d); if (!p) return null; const v = fx.to(p[1] / QUOTE, s.cur, d); return isFinite(v) ? +v.toPrecision(8) : null; };
     const sec = keep.map(i => { const s = r.securities[i], p = priceAt(s, today); return { n: s.name || s.isin || s.tic || 'Sin nombre', isin: s.isin, tic: s.tic, cur: s.cur, ter: s.ter, idx: !used.has(i), pc: p ? p[1] / QUOTE : null, pd: p ? p[0] : null, p: val(s, today), h0: s.prices[0] ? s.prices[0][0] : null, h: months.map(m => { const e = eom(+m.slice(0, 4), +m.slice(5)); return s.prices[0] && s.prices[0][0] > e ? null : val(s, e); }) }; });
     const un = (t, k) => t.units.filter(u => u.type === k).reduce((a, u) => a + fx.to(u.amount, u.cur, D(t.date)), 0) / AMOUNT, r2 = v => Math.round(v * 100) / 100;
