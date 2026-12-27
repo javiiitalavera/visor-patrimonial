@@ -1,4 +1,4 @@
-# Visor Patrimonial 4.4
+# Visor Patrimonial 4.5
 
 App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Performance. Muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: los archivos se leen en el navegador y los datos se guardan solo en ese dispositivo.
 
@@ -22,7 +22,8 @@ App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Perfo
 - Los bloques `Resumen`, `Ingresos`, `Gastos` y `Patrimonio`, en ese orden. Ingresos y Gastos acaban en `Total`; Patrimonio, en `Total invertido`.
 - Cada fila entre `Patrimonio` y `Total invertido` es un activo. Si añades uno, aparece solo. Su tipo se deduce del nombre: `(RV)`, `(RF)`, `Oro`, `Cuentas`… Si no se reconoce, la app avisa y se elige en Ajustes.
 - Debajo pueden ir las notas de cada mes, el detalle por banco y el bloque `Presupuesto`.
-- Un mes cuenta como cerrado cuando ya ha terminado y tiene anotada `Rentab inv`.
+- Un mes cuenta como cerrado cuando ya ha terminado y tiene anotada `Rentab inv`. Un 0 cuenta como sin anotar. Mientras no se cierra, sus saldos se muestran como provisionales y no entran en las rentabilidades.
+- La fila del bróker, por ejemplo `IB (RF)`, cuenta como efectivo. Sus bonos y letras cuentan como renta fija si el detalle de debajo tiene filas como `Bonos IB` o `Letras IB`.
 
 ## Cálculos
 
@@ -30,6 +31,12 @@ App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Perfo
 - **TIR**: tiene en cuenta cuándo entró cada euro.
 - **Caídas**: sobre la rentabilidad encadenada, no sobre el saldo.
 - **Proyección**: 2.000 simulaciones en euros de hoy. Solo varía lo invertido; los vehículos no entran.
+
+## Ajustes
+
+- El objetivo queda fijo la primera vez que se abre la app, en 25 veces el gasto anual, y se cambia en Futuro.
+- «Guardar copia» crea `ajustes-visor.json`, sin saldos y sin cifrar. Se recupera eligiéndolo con el botón de actualizar.
+- No subas a este repositorio ni el Excel, ni el archivo de Portfolio Performance, ni la copia de ajustes: es público.
 
 ## Portfolio Performance
 
@@ -41,7 +48,7 @@ App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Perfo
 
 ## Rentabilidad por cartera
 
-La gráfica de Rentabilidad usa el valor de cada fin de mes y el de hoy, en euros, y encadena los meses con el método de Dietz. Si faltan precios antiguos, usa los de tus operaciones y lo avisa.
+«Toda tu cartera» sale del Excel, hasta el último mes cerrado. Las demás líneas salen de Portfolio Performance: usan el valor de cada fin de mes y el de hoy, en euros, y encadenan los meses con el método de Dietz. Si faltan precios antiguos, se usan los de tus operaciones y se avisa.
 
 ## Bloqueo
 

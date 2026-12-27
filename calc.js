@@ -1,33 +1,43 @@
-/* Visor Patrimonial v4 — cálculos. Sin acceso a la pantalla: solo números. */
+/* Visor Patrimonial v4.5 — cálculos. Sin acceso a la pantalla: solo números. */
 (function (root) {
   'use strict';
-  const CLASES = ['RV', 'RF', 'Oro', 'Cash', 'Fijos'];
+  const CLASES = ['RV', 'RF', 'Oro', 'Broker', 'Cash', 'Fijos'];
   const sum = a => a.reduce((x, y) => x + y, 0);
   const P = () => root.VisorParser;
 
   const ymNow = (d = new Date()) => d.getFullYear() * 100 + d.getMonth() + 1;
   const hasData = m => m.pat !== 0 && (m.ing !== 0 || m.gas !== 0) && m.inv !== 0;
 
+  /** Un 0 exacto con dinero invertido es una celda sin rellenar, como la que trae la hoja de un año nuevo. */
+  const noted = m => m.rent !== null && !(m.rent === 0 && m.inv > 0);
+
   /** Mes cerrado = ya ha terminado, tiene datos y tiene rentabilidad anotada. */
   function split(model, today = new Date()) {
     const lim = ymNow(today), withData = model.months.filter(hasData);
     let last = -1;
-    withData.forEach((m, i) => { if (m.y * 100 + m.m < lim && m.rent !== null) last = i; });
+    withData.forEach((m, i) => { if (m.y * 100 + m.m < lim && noted(m)) last = i; });
     return { closed: withData.slice(0, last + 1), open: withData.slice(last + 1) };
   }
 
   const classOf = (label, map) => (map && map[label]) || P().autoClass(label) || 'Fijos';
 
+  /** Lo que aporta una fila a cada clase. La del bróker junta efectivo, opciones y bonos: los bonos y letras del detalle son renta fija
+   *  (como mucho, hasta el saldo de la fila) y el resto, efectivo. Sin el detalle leído (datos guardados antes de la 4.5), todo es renta fija. */
+  function parts(m, k, map) {
+    const c = classOf(k, map), v = m.assets[k]; if (c !== 'Broker') return { [c]: v };
+    const rf = m.bonds === undefined ? v : Math.max(0, Math.min(m.bonds || 0, v)); return rf ? { RF: rf, Broker: v - rf } : { Broker: v };
+  }
+
   /** Reparto por clases. En 2019–2020 «Fondos» mezclaba RV y RF: se separa con la fila «% RF». */
   function breakdown(m, map) {
-    const o = { RV: 0, RF: 0, Oro: 0, Cash: 0, Fijos: 0 };
-    for (const k in m.assets) o[classOf(k, map)] += m.assets[k];
+    const o = { RV: 0, RF: 0, Oro: 0, Broker: 0, Cash: 0, Fijos: 0 };
+    for (const k in m.assets) { const p = parts(m, k, map); for (const c in p) o[c] += p[c]; }
     if (m.assets['Fondos'] !== undefined && m.assets['Fondos RF'] === undefined && m.pRF && !(map && map['Fondos'])) {
       const rf = Math.min(Math.round(m.pRF * m.pat), m.assets['Fondos']); o.RV -= rf; o.RF += rf;
     }
     return o;
   }
-  const invested = b => b.RV + b.RF + b.Oro;
+  const invested = b => b.RV + b.RF + b.Oro + b.Broker;
 
   /** Series derivadas de los meses cerrados. */
   function series(closed, model, map) {
@@ -110,7 +120,7 @@
       if (Math.abs(m.pat - m.sum) >= 5) add(m, 'Patrimonio y suma de activos no coinciden', { a: ['Resumen', m.pat], b: ['Suma', m.sum] });
       if (Math.abs(m.aho - (m.ing - m.gas)) >= 5) add(m, 'El ahorro no es ingresos menos gastos', { a: ['Ahorro', m.aho], b: ['Ingresos − gastos', m.ing - m.gas] });
       const p = L[i - 1];
-      if (recent && p && m.rent !== null) { const calc = m.inv - p.inv - m.flow; if (Math.abs(calc - m.rent) >= 100) add(m, 'La rentabilidad no cuadra con lo invertido', { a: ['Anotada', m.rent], b: ['Según saldos', calc] }); }
+      if (recent && p && noted(m)) { const calc = m.inv - p.inv - m.flow; if (Math.abs(calc - m.rent) >= 100) add(m, 'La rentabilidad no cuadra con lo invertido', { a: ['Anotada', m.rent], b: ['Según saldos', calc] }); }
       const cu = m.assets['Cuentas'];
       if (recent && cu !== undefined && m.acctTotal !== null && Math.abs(cu - m.acctTotal) >= 50) add(m, '«Cuentas» no coincide con el detalle por banco' + (isOpen ? ' (mes en curso)' : ''), { a: ['Cuentas', cu], b: ['Detalle', m.acctTotal] });
     });
@@ -119,5 +129,5 @@
     return { items: out.reverse(), unknown };
   }
 
-  root.VisorCalc = { CLASES, sum, split, classOf, breakdown, invested, series, twr, annualize, irr, vol, byYear, splitContribution, monteCarlo, review };
+  root.VisorCalc = { CLASES, sum, split, noted, classOf, parts, breakdown, invested, series, twr, annualize, irr, vol, byYear, splitContribution, monteCarlo, review };
 })(typeof window !== 'undefined' ? window : globalThis);

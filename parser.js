@@ -1,4 +1,4 @@
-/* Visor Patrimonial v4 — lector del Excel.
+/* Visor Patrimonial v4.5 — lector del Excel.
  * Lee cada hoja de año por BLOQUES (Resumen, Ingresos, Gastos, Patrimonio), no por
  * etiquetas sueltas: así «Caixa» (detalle de cuentas) no se suma dos veces y una fila
  * nueva dentro de Patrimonio se detecta sola. */
@@ -11,7 +11,7 @@
   // Nombres que han cambiado con los años y son el mismo activo o la misma categoría.
   const ALIAS = {
     'acciones': 'Acciones IB (RV)', 'acciones (rv)': 'Acciones IB (RV)',
-    'pp': 'PP (RV)', 'deuda ocean': 'Sara Ocean'
+    'pp': 'PP (RV)'
   };
   const ALIAS_CAT = { 'otros': 'Otros y ajustes', 'estudios': 'Estudios y NRL', 'otros nrl': 'Estudios y NRL' };
 
@@ -32,6 +32,7 @@
     const l = norm(label);
     if (/^(cuentas|efectivo|cash|liquidez)\b/.test(l)) return 'Cash';
     if (/\boro\b|\bgold\b/.test(l)) return 'Oro';
+    if (/^(ib|ibkr|interactive|broker)\b.*\brf\b/.test(l)) return 'Broker'; // efectivo, opciones y bonos juntos
     if (/\brf\b/.test(l)) return 'RF';
     if (/\brv\b|^acciones|^pp\b|^fondos\b/.test(l)) return 'RV';
     if (/^x3$|ocean|coche|vehiculo|moto|vivienda|piso|garaje/.test(l)) return 'Fijos';
@@ -87,6 +88,9 @@
       if (accts.length) { if (nums) rAcc = p; break; }
     }
 
+    // Detalle del bróker: de aquí sale qué parte es renta fija.
+    const det = []; for (let r = Math.max(rSum, eInv) + 1; r < aoa.length && lab(r) !== 'presupuesto'; r++) if (/^(efectivo|bonos|letras|combos) (ib|ibkr|broker)$/.test(lab(r))) det.push(r);
+
     const months = cols.map((c, i) => {
       const g = r => r < 0 ? null : num(aoa[r] && aoa[r][c]);
       const obj = (rows, alias) => {
@@ -102,7 +106,8 @@
         bal: g(R.bal), pat: g(R.pat) ?? g(rSum) ?? sum, sum, inv: g(eInv) ?? 0, pRF: g(R.pRF),
         assets: a, ingCat: obj(cIng, ALIAS_CAT), gasCat: obj(cGas, ALIAS_CAT),
         notes: notes.map(r => aoa[r][c]).filter(v => typeof v === 'string' && v.trim()).map(v => v.trim()),
-        accts: obj(accts, {}), acctTotal: g(rAcc)
+        accts: obj(accts, {}), acctTotal: g(rAcc),
+        bonds: det.some(r => g(r) !== null) ? det.filter(r => /^(bonos|letras)/.test(lab(r))).reduce((x, r) => x + (g(r) ?? 0), 0) : null
       };
     });
 
@@ -141,9 +146,15 @@
       const y = parseInt(n, 10), r = parseYear(toAoa(n), y, warnings);
       if (r) { months.push(...r.months); if (r.budget) budgets[y] = r.budget; }
     });
+    // «Deuda X» pasó a llamarse «Alguien X»: es la misma fila si nunca coinciden en el mismo mes.
+    const names = [...new Set(months.flatMap(m => Object.keys(m.assets)))];
+    names.filter(n => /^deuda /i.test(n)).forEach(n => {
+      const y = norm(n).slice(6), t = names.find(x => x !== n && norm(x).endsWith(' ' + y)); if (!t || months.some(m => m.assets[n] !== undefined && m.assets[t] !== undefined)) return;
+      months.forEach(m => { if (m.assets[n] !== undefined) { m.assets[t] = m.assets[n]; delete m.assets[n]; } });
+    });
     const res = wb.SheetNames.find(n => norm(n) === 'resumen');
     if (!months.length) throw new Error('He abierto el archivo, pero no reconozco la estructura de ninguna hoja de año.');
-    return { v: 4, months, budgets, annual: res ? parseResumen(toAoa(res)) : [], warnings };
+    return { v: 4, r: 45, months, budgets, annual: res ? parseResumen(toAoa(res)) : [], warnings };
   }
 
   root.VisorParser = { parseWorkbook, autoClass, norm, num };
