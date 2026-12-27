@@ -1,5 +1,5 @@
 /* Guarda la app (no los datos) para que abra sin conexión. Sube VERSION al cambiar archivos. */
-const VERSION = 'visor-4.8.0';
+const VERSION = 'visor-4.9.0';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'parser.js', 'calc.js', 'lock.js', 'pp.js', 'analisis.js', 'chart.umd.min.js', 'xlsx.full.min.js', 'figtree.woff2', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('visor-') && x !== VERSION).map(x => caches.delete(x)))).then(() => self.clients.claim())));
