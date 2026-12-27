@@ -1,4 +1,4 @@
-/* Visor Patrimonial v4.9.1 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.0 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -7,7 +7,7 @@
   const LS_DATA = 'visor_v4_datos', LS_SET = 'visor_v4_ajustes', LS_PP = 'visor_v4_pp';
 
   /* ── Estado ── */
-  const DEF = { tab: 'inicio', theme: 'auto', hide: false, map: {}, noLiquid: [], liquid: 5000, ret: 6, infl: 2, save: null, goal: null, heroRange: '36', range: '36', from: null, to: null, comp: 'eur', view: 'resumen', group: 'cartera', sort: 'value', ppMap: {}, anBench: null, seen: [] };
+  const DEF = { tab: 'inicio', theme: 'auto', hide: false, map: {}, noLiquid: [], liquid: 5000, ret: 6, infl: 2, save: null, goal: null, heroRange: '36', range: '36', from: null, to: null, comp: 'eur', view: 'resumen', group: 'cartera', sort: 'value', ppMap: {}, anBench: null, seen: [], sync: null };
   const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   /** Ajustes guardados, sin los de funciones que ya no existen. */
@@ -131,7 +131,7 @@
   };
   const bar = t => { $('#top-title').textContent = t; $('#top-acts').innerHTML = `
     <button class="icon" data-act="hide" aria-pressed="${set.hide}" aria-label="${set.hide ? 'Mostrar importes' : 'Ocultar importes'}">${set.hide ? icons.off : icons.eye}</button>
-    <button class="icon" data-act="load" aria-label="Actualizar los archivos">${icons.up}</button>
+    <button class="icon" data-act="refresh" aria-label="Actualizar">${icons.up}</button>
     <button class="icon" data-act="settings" aria-label="Ajustes">${icons.gear}</button>`; return ''; };
   const bare = t => t.replace(/\s*[€%]$/, ''); // en tablas estrechas, sin el símbolo
   const stat = (t, v, s = '') => `<div><dt>${t}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`;
@@ -152,8 +152,8 @@
         <div class="wrap">${seg('heroRange', [['12', '1 año'], ['36', '3 años'], ['60', '5 años'], ['all', 'Todo']])}</div></header>
       <div class="wrap grid">
         ${D.issues.length ? `<button class="notice wide" data-act="review"><span>${D.issues.length === 1 ? D.issues[0].t : `Hay ${D.issues.length} problemas al leer tu Excel que afectan a las cifras`}</span>${icons.next}</button>` : ''}
-        ${!(model.r >= 45) ? `<button class="notice wide" data-act="load"><span>Elige otra vez tu Excel para separar los bonos del efectivo del bróker</span>${icons.next}</button>`
-          : last.ym < lim && new Date().getDate() >= 10 ? `<button class="notice wide" data-act="load"><span>Tus datos llegan hasta ${mName(last)}. Elige el Excel actualizado</span>${icons.next}</button>` : ''}
+        ${!(model.r >= 45) ? `<button class="notice wide" data-act="refresh"><span>Elige otra vez tu Excel para separar los bonos del efectivo del bróker</span>${icons.next}</button>`
+          : last.ym < lim && new Date().getDate() >= 10 ? `<button class="notice wide" data-act="refresh"><span>Tus datos llegan hasta ${mName(last)}. Elige el Excel actualizado</span>${icons.next}</button>` : ''}
         ${nRev ? `<button class="notice wide" data-act="review"><span>${nRev > 1 ? `Hay ${nRev} datos de tu Excel que no cuadran del todo` : D.rev.unknown.length ? `¿De qué tipo es «${esc(D.rev.unknown[0])}»?` : `${pending().now[0].t}: ${eur(Math.abs(pending().now[0].d.a[1] - pending().now[0].d.b[1]))} en ${mName({ y: +pending().now[0].ym.slice(0, 4), m: +pending().now[0].ym.slice(5) }, false)}`}</span>${icons.next}</button>` : ''}
         ${o ? `<section class="card wide"><div class="head"><h2>${cap(mName(o, false))}, sin cerrar</h2></div>
           <dl class="stats">${stat('Ahorro', sgn(o.aho))}${est === null ? stat('Rentabilidad', '—', 'faltan saldos') : stat('Rentabilidad', sgn(est))}</dl>
@@ -274,7 +274,7 @@
     return plainHero('Cartera', stat('Valor', eur(T), day(pp.today)) + stat('Ganancia latente', sgn(T - cost), spct(cost ? T / cost - 1 : null)) + stat('Dividendos', eur(div12), 'brutos, 12 meses') + stat('Ya realizado', sgn(C.sum(all.map(p => p.total)) - (T - cost)), 'con dividendos')) +
       `<div class="wrap grid">${viewBar()}
       ${noPx.length || short.length || noFx.length ? `<div class="notice wide" style="display:block">${[noPx.length ? `Sin precio: ${noPx.map(p => esc(p.s.n)).join(', ')}.` : '', short.length ? `Más títulos vendidos que comprados: ${short.map(p => esc(p.s.n)).join(', ')}.` : '', noFx.length ? `Sin cambio de divisa: ${noFx.map(esc).join(', ')}.` : ''].filter(Boolean).join(' ')}</div>` : ''}
-      ${days > 30 ? `<button class="notice wide" data-act="load"><span>Estos precios son de hace ${Math.floor(days)} días. Elige el archivo actualizado</span>${icons.next}</button>` : ''}
+      ${days > 30 ? `<button class="notice wide" data-act="refresh"><span>Estos precios son de hace ${Math.floor(days)} días. Elige el archivo actualizado</span>${icons.next}</button>` : ''}
       <section class="card"><h2>Tus ${open.length} posiciones</h2><p class="small soft">Leído el ${when(pp.loadedAt)}${old.length ? `. ${old.length} sin precio reciente` : ''}</p>
         <div class="pick"><label>Agrupar por<select class="sel" data-in="group"><option value="nada">Sin agrupar</option><option value="cartera" ${set.group === 'cartera' ? 'selected' : ''}>Cartera</option>${pp.tax.filter(t => t.c.some(c => c.a.length)).map(t => `<option value="t:${esc(t.n)}" ${set.group === 't:' + t.n ? 'selected' : ''}>${esc(t.n)}</option>`).join('')}</select></label>
         <label>Ordenar por<select class="sel" data-in="sort">${[['value', 'Valor'], ['gain', 'Ganancia en €'], ['gainPct', 'Ganancia en %'], ['irr', 'Rentabilidad anual']].map(([v, t]) => `<option value="${v}" ${set.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
@@ -468,7 +468,8 @@
   function openSettings() {
     const labels = [...new Set(model.months.flatMap(m => Object.keys(m.assets)))], when = model.loadedAt ? new Date(model.loadedAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
     openSheet('Ajustes', `<h3>Tu Excel</h3><p>${esc(model.fileName || 'Cuentas.xlsx')} <span class="soft">cargado el ${when}, con datos hasta ${mName(D.L)}</span></p>
-      <div class="acts"><button class="btn" data-act="load">Actualizar archivos</button><button class="btn line" data-act="review">Revisar datos</button>${canSave ? '<button class="btn line" data-act="csv">Descargar CSV</button>' : ''}</div>
+      <div class="acts"><button class="btn line" data-act="load">Elegir archivos</button><button class="btn line" data-act="review">Revisar datos</button>${canSave ? '<button class="btn line" data-act="csv">Descargar CSV</button>' : ''}</div>
+      ${syncSettings()}
       <h3>Portfolio Performance</h3>${ppSettings()}
       <h3>Aspecto</h3><div style="margin-top:8px">${seg('theme', [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']])}</div>
       <h3>Bloqueo</h3>${lockSettings()}
@@ -517,31 +518,31 @@
   }
   const openPort = async p => { if (p.k === 'pp-clave') askPass(p); else await loadPP(p.f, p.b); };
   function askPass(p, bad) {
-    openSheet('Archivo con contraseña', `<p class="soft">${esc(p.f.name)} está protegido. La contraseña solo se usa ahora para abrirlo y no se guarda.</p><form id="pass-form"><input class="pass" id="pass" type="password" autocomplete="off" aria-label="Contraseña de Portfolio Performance">${bad ? '<p class="neg" role="alert">Esa contraseña no abre el archivo.</p>' : ''}<div class="acts"><button class="btn">Abrir</button></div></form>`);
-    $('#pass').focus(); $('#pass-form').onsubmit = async e => { e.preventDefault(); const v = $('#pass').value; $('#pass').value = ''; await loadPP(p.f, p.b, v, () => askPass(p, true)); };
+    openSheet('Archivo con contraseña', `<p class="soft">${esc(p.f.name)} está protegido. ${set.sync && K.on ? 'La contraseña se guarda cifrada en este dispositivo.' : 'La contraseña no se guarda.'}</p><form id="pass-form"><input class="pass" id="pass" type="password" autocomplete="off" aria-label="Contraseña de Portfolio Performance">${bad ? '<p class="neg" role="alert">Esa contraseña no abre el archivo.</p>' : ''}<div class="acts"><button class="btn">Abrir</button></div></form>`);
+    $('#pass').focus(); $('#pass-form').onsubmit = async e => { e.preventDefault(); const v = $('#pass').value; $('#pass').value = ''; if (await loadPP(p.f, p.b, v, () => { askPass(p, true); return false; }) && set.sync) { if (K.on) set.sync.pass = v; if (p.tag) set.sync.pp = p.tag; save(); } };
   }
-  async function loadPP(f, b, pass, retry) {
-    toast('Leyendo Portfolio Performance…');
+  async function loadPP(f, b, pass, retry, quiet) {
+    if (!quiet) toast('Leyendo Portfolio Performance…');
     try {
       const r = await PP.read(b, pass); let rates = {}, off = false;
       try { rates = await PP.fetchRates(PP.needs(r), r.base); } catch { off = true; }
       const m = PP.compact(r, rates); if (K.on && !K.isOpen) return;
       if (!m.tx.some(t => t.s !== undefined)) throw new Error('El archivo de Portfolio Performance no tiene operaciones.');
-      m.fileName = f.name; m.loadedAt = Date.now(); pp = m; set.tab = 'cartera'; set.view = 'posiciones';
-      const ok = await persist(); if (!model) return; if (sheet.open) sheet.close(); render(true);
-      toast(off && m.local.length ? 'Sin conexión: uso los cambios de divisa de tus operaciones' : ok ? 'Posiciones actualizadas' : 'Listo, pero no caben en este navegador: tendrás que elegir el archivo cada vez.');
-    } catch (e) { if (e.message === 'clave' && retry) return retry(); console.error(e); fail(e.message); }
+      m.fileName = f.name; m.loadedAt = Date.now(); pp = m; if (!quiet) { set.tab = 'cartera'; set.view = 'posiciones'; }
+      const ok = await persist(); if (!model) return true; if (quiet) { render(); return true; } if (sheet.open) sheet.close(); render(true);
+      toast(off && m.local.length ? 'Sin conexión: uso los cambios de divisa de tus operaciones' : ok ? 'Posiciones actualizadas' : 'Listo, pero no caben en este navegador: tendrás que elegir el archivo cada vez.'); return true;
+    } catch (e) { if (e.message === 'clave' && retry) return retry(); console.error(e); fail(e.message); return false; }
   }
   let held = null;
-  async function loadExcel(file, bytes, port) {
-    toast('Leyendo el Excel…');
+  async function loadExcel(file, bytes, port, quiet) {
+    if (!quiet) toast('Leyendo el Excel…');
     try {
       if (!window.XLSX) await script('xlsx.full.min.js');
       const m = window.VisorParser.parseWorkbook(window.XLSX, bytes);
       if (!C.split(m).closed.length) throw new Error('He leído el archivo, pero no hay ningún mes cerrado con datos.');
       if (K.on && !K.isOpen) return false; // se bloqueó mientras leía
       m.fileName = file.name; const bad = C.check(m).filter(i => i.stop); if (bad.length) { held = { m, port }; askExcel(bad); return false; }
-      return await useExcel(m);
+      return await useExcel(m, quiet);
     } catch (e) { console.error(e); fail(/password|encrypt/i.test(e.message) ? 'El Excel tiene contraseña. Guárdalo sin ella y vuelve a probar.' : e.message); return false; }
   }
   /** Algo del archivo cambiaría las cifras: decide el usuario, y lo anterior sigue intacto mientras tanto. */
@@ -550,20 +551,20 @@
     openSheet('Tu Excel tiene algo raro', `<p>${model ? 'No lo he cargado: sigues viendo los datos de antes.' : 'Todavía no lo he cargado.'} Si lo uso así, las cifras saldrían mal.</p><ul class="rows">${bad.map(i => `<li><div class="row" style="display:block">${esc(i.t)}</div></li>`).join('')}</ul>
       <div class="acts"><button class="btn" data-act="load">Elegir otro archivo</button><button class="btn line" data-act="anyway">Usarlo de todos modos</button></div>`);
   }
-  async function useExcel(m) {
+  async function useExcel(m, quiet) {
     try {
       m.loadedAt = Date.now(); model = m; $('#error').hidden = true;
-      const ok = await persist(); if (!model) return false; if (sheet.open) sheet.close(); render(true);
+      const ok = await persist(); if (!model) return false; if (quiet) { render(); return true; } if (sheet.open) sheet.close(); render(true);
       toast(ok ? `Listo: datos hasta ${mName(D.N)}` : 'Listo. Este navegador no deja guardarlos: tendrás que elegir el Excel cada vez.'); return true;
     } catch (e) { console.error(e); fail(e.message); return false; }
   }
 
   /** Copia de los ajustes. Lo que se abre se comprueba campo a campo antes de usarlo. */
-  const backup = () => { const { tab, hide, from, to, seen, ...keep } = set; return saveFile('ajustes-visor.json', JSON.stringify({ visor: 'ajustes', v: 1, set: keep }, null, 1), 'application/json'); };
+  const backup = () => { const { tab, hide, from, to, seen, sync, ...keep } = set; return saveFile('ajustes-visor.json', JSON.stringify({ visor: 'ajustes', v: 1, set: keep }, null, 1), 'application/json'); };
   function readBackup(b) {
     let o; try { o = JSON.parse(new TextDecoder().decode(b)); } catch { return null; } if (!o || o.visor !== 'ajustes' || !o.set) return null;
     const n = {}, str = v => typeof v === 'string', obj = (v, f) => Object.fromEntries(Object.entries(v || {}).filter(([, x]) => f(x)));
-    for (const k in DEF) { const v = o.set[k]; if (v === undefined || v === null) continue;
+    for (const k in DEF) { const v = o.set[k]; if (v === undefined || v === null || k === 'sync') continue;
       if (k === 'map') n.map = obj(v, x => C.CLASES.includes(x)); else if (k === 'ppMap') n.ppMap = obj(v, str);
       else if (Array.isArray(DEF[k])) { if (Array.isArray(v)) n[k] = v.filter(str); }
       else if (k === 'goal' || k === 'save' || typeof DEF[k] === 'number') { if (Number.isFinite(v) && v >= 0) n[k] = v; }
@@ -647,12 +648,51 @@
     catch (e) { if (!auto) say(e.name === 'NotAllowedError' ? 'Cancelado. Usa tu código o prueba otra vez.' : `No he podido usar ${K.bioName()}. Usa tu código.`); }
     busy = false;
   }
+  /* ── Sincronización con el Mac ── */
+  const Y = window.VisorSync, WHY = { clave: 'La clave no coincide con la del Mac', vacio: 'El Mac todavía no ha subido nada', almacen: 'El almacén de Vercel no responde', red: 'Sin conexión', formato: 'No he podido leer lo que hay en el almacén' };
+  let syncing = false, lastSync = 0; const skip = {};
+  /** Mira si el Mac ha subido algo nuevo. Sola, no molesta; a mano (`hand`), siempre dice qué ha pasado. */
+  async function sync(hand) {
+    const id = set.sync && set.sync.key; if (!id || syncing || (K.on && !K.isOpen)) return; if (!hand && (sheet.open || Date.now() - lastSync < 60000)) return;
+    syncing = true; lastSync = Date.now(); if (hand) { toast('Sincronizando…'); delete skip.excel; delete skip.pp; }
+    const here = () => set.sync && set.sync.key === id && (!K.on || K.isOpen), news = []; let why = '', asked = false;
+    for (const k of ['excel', 'pp']) {
+      if (k === 'pp' && !model) break;
+      let r; try { r = await Y.pull(k, id, skip[k] || set.sync[k]); } catch (e) { if (!(k === 'pp' && e.message === 'vacio')) why = WHY[e.message] || WHY.red; if (!here()) break; continue; }
+      if (!here()) break; if (!r) continue;
+      const f = { name: r.name }, kind = PP.detect(r.bytes); let ok = false;
+      if (k === 'excel') ok = await loadExcel(f, r.bytes, null, true);
+      else if (kind === 'pp-clave' && !set.sync.pass) { if (!sheet.open) { asked = true; askPass({ f, b: r.bytes, k: kind, tag: r.tag }); } }
+      else if (kind) ok = await loadPP(f, r.bytes, kind === 'pp-clave' ? set.sync.pass : undefined, () => { delete set.sync.pass; if (!sheet.open) { asked = true; askPass({ f, b: r.bytes, k: kind, tag: r.tag }, true); } return false; }, true);
+      if (!here()) break;
+      if (ok) { set.sync[k] = r.tag; news.push(k === 'excel' ? 'Excel' : 'Portfolio Performance'); } else { skip[k] = r.tag; if (k === 'excel' && held) { held.tag = r.tag; asked = true; } if (!asked && !sheet.open && !why) why = `No he podido leer ${r.name}`; }
+    }
+    syncing = false; if (!here()) return;
+    if (!why) set.sync.at = Date.now(); save();
+    if (news.length) toast(`Actualizado: ${news.join(' y ')}`); else if (hand && !sheet.open || hand && why) toast(why || 'Todo al día');
+    if (hand && sheet.open && $('#sync-at')) openSettings();
+    return !why;
+  }
+  function syncSettings() {
+    if (!Y.possible || !canSave) return ''; const s = set.sync;
+    return `<h3>Sincronizar con el Mac</h3>${s ? `<p id="sync-at">${s.at ? `Al día, ${new Date(s.at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Aún sin sincronizar'}</p><div class="acts"><button class="btn" data-act="refresh">Sincronizar</button><button class="btn line" data-act="syncOff">Desconectar</button></div>`
+      : `<form id="sync-form"><input class="pass" id="sync-key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pega la clave del Mac" aria-label="Clave del Mac"><div class="acts"><button class="btn">Conectar</button></div></form>`}`;
+  }
+  document.addEventListener('submit', async e => {
+    if (e.target.id !== 'sync-form') return; e.preventDefault(); const key = Y.clean($('#sync-key').value); $('#sync-key').value = '';
+    if (!key) return toast('Esa no es la clave. Empieza por «visor-»');
+    set.sync = { key }; const ok = await sync(true); if (!set.sync || set.sync.key !== key) return;
+    if (!ok && !set.sync.excel && !skip.excel) { set.sync = null; save(); }
+    else if (sheet.open && $('#sync-form')) { sheet.close(); }
+  });
+
   /** Tras acertar: descifra lo guardado y pinta. Si nunca se cerró del todo, sigue donde estaba. */
   async function enter() {
     const o = read(LS_DATA);
     if (o && o.enc) { const d = await K.decrypt(o); model = d.model; pp = d.pp || null; set = tidy(d.set); }
     else if (o && o.v === 4) { model = o; await persist(); } // quedó sin cifrar por un cierre a medias
     hideLock(); theme(); if (model) render(true); else { blank(); $('#welcome').hidden = false; }
+    sync();
   }
   async function lockNow() {
     await queue; killCharts(); model = pp = D = X = mc = held = null; mcKey = ''; K.close(); $('#main').innerHTML = ''; $('#sheet-body').innerHTML = ''; $('#app').hidden = $('#welcome').hidden = true; blank();
@@ -668,6 +708,7 @@
     catch (e) { toast(e.name === 'NotAllowedError' ? 'Cancelado. Puedes activarlo en Ajustes.' : e.message === 'prf' ? 'Este dispositivo no es compatible. Sigue usando el código.' : `No se ha podido activar ${K.bioName()}.`); }
     picking = 0;
   }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(sync, 400); });
   document.addEventListener('visibilitychange', () => {
     if (!K.on || !K.isOpen) return;
     if (document.hidden) { hiddenAt = Date.now(); $('#veil').hidden = false; return; }
@@ -693,9 +734,10 @@
     forgot: () => { mode = ''; $('#lock-title').textContent = 'Empezar de cero'; say('Sin el código no se puede leer lo guardado. Se borrará de este dispositivo y tendrás que volver a elegir tu Excel.');
       $('#lock-dots').hidden = true; $('#lock-keys').innerHTML = ''; $('#lock-more').innerHTML = '<button class="btn danger" data-act="wipe2">Borrar y empezar</button><button class="link" data-act="back">Volver</button>'; },
     back: () => lockScreen('unlock'),
+    refresh: () => set.sync ? sync(true) : ACT.load(), syncOff: () => { set.sync = null; save(); openSettings(); }, syncAdd: () => openSheet('Sincronizar con el Mac', syncSettings()),
     load: () => { picking = Date.now(); $('#file').click(); }, close: () => sheet.close(), settings: openSettings, review: openReview, csv,
     backup,
-    anyway: async () => { const h = held; held = null; if (h && await useExcel(h.m) && h.port) await openPort(h.port); },
+    anyway: async () => { const h = held; held = null; if (!h || !await useExcel(h.m)) return; if (h.tag && set.sync) { set.sync.excel = h.tag; save(); } if (h.port) await openPort(h.port); },
     okAll: () => { const p = pending(); set.seen = [...set.seen, ...p.now, ...p.old].map(i => i.id || i); save(); render(); openReview(); },
     okNone: () => { set.seen = []; save(); render(); openReview(); },
     hide: () => { set.hide = !set.hide; save(); render(); },
@@ -744,6 +786,6 @@
   if (window.claude && window.claude.use) { canSave = false; window.claude.use('downloads').then(x => { dl = x; canSave = !!x; }).catch(() => {}); }
   try { ['visorPatrimonial_v37', 'visorCatMap_v2'].forEach(k => localStorage.removeItem(k)); } catch { /* datos de la versión anterior, mal calculados */ }
   theme(); blank();
-  if (K.on) lockNow(); else { const saved = read(LS_DATA); if (saved && saved.v === 4) { model = saved; const q = read(LS_PP); if (q && q.v === 1) pp = q; render(true); } }
+  if (K.on) lockNow(); else { const saved = read(LS_DATA); if (saved && saved.v === 4) { model = saved; const q = read(LS_PP); if (q && q.v === 1) pp = q; render(true); } sync(); }
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

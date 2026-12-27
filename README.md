@@ -1,4 +1,4 @@
-# Visor Patrimonial 4.9.1
+# Visor Patrimonial 5.0
 
 App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Performance. Muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: los archivos se leen en el navegador y los datos se guardan solo en ese dispositivo.
 
@@ -54,6 +54,20 @@ Antes de cambiar los datos, la app mira si faltan hojas, meses o la fila `Rentab
 ## Rentabilidad por cartera
 
 «Toda tu cartera» sale del Excel, hasta el último mes cerrado. Las demás líneas salen de Portfolio Performance: usan el valor de cada fin de mes y el de hoy, en euros, y encadenan los meses con el método de Dietz. Si faltan precios antiguos, se usan los de tus operaciones y se avisa.
+
+## Sincronización con el Mac
+
+- `mac/instalar.sh`: crea en el Mac una miniaplicación que vigila los dos archivos. Al guardarlos, los cifra y sube la copia.
+- `api/datos.mjs`: guarda las copias en un almacén privado de Vercel Blob, conectado a este proyecto. Solo recibe datos cifrados. La primera clave que escribe se queda registrada; las demás se rechazan.
+- `sync.js`: baja las copias en el móvil y las descifra. La clave solo está en el Mac y en el móvil.
+
+En el Terminal del Mac:
+
+```
+curl -fsSL https://visor-patrimonial.vercel.app/mac/instalar.sh | bash
+```
+
+Añade ` -s clave` al final para copiar otra vez la clave, ` -s subir` para subir ahora o ` -s quitar` para quitarlo. Para empezar con otra clave, borra `acceso.txt` del almacén, quita la aplicación e instálala de nuevo.
 
 ## Bloqueo
 
