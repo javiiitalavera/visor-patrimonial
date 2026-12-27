@@ -1,4 +1,4 @@
-# Visor Patrimonial 4.3.1
+# Visor Patrimonial 4.4
 
 App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Performance. Muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: los archivos se leen en el navegador y los datos se guardan solo en ese dispositivo.
 
@@ -11,7 +11,7 @@ App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Perfo
 | `parser.js` | Lectura del Excel |
 | `calc.js` | Cálculos: rentabilidad, reparto, simulación, revisión |
 | `pp.js` | Lectura de Portfolio Performance y cálculo de posiciones |
-| `analisis.js` | Cálculos de la vista Análisis |
+| `analisis.js` | Rentabilidad de cada cartera de Portfolio Performance |
 | `lock.js` | Código, Face ID y cifrado de lo guardado |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Icono en el móvil y uso sin conexión |
 | `chart.umd.min.js`, `xlsx.full.min.js`, `figtree.woff2` | Librerías y tipo de letra, incluidas para no depender de internet |
@@ -39,16 +39,9 @@ App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Perfo
 - Los cambios de divisa son los del BCE, a través de `api.frankfurter.dev`. Es la única conexión que hace la app, y solo envía divisas y fechas. Sin conexión se usan los cambios anotados en las operaciones.
 - Los valores sin operaciones y con historial de precios, como un índice, sirven para comparar en Rentabilidad.
 
-## Análisis
+## Rentabilidad por cartera
 
-Trabaja con el valor de cada fin de mes y el de hoy, en euros.
-
-- **Frente al índice**: mete en el índice el mismo dinero en las mismas fechas y compara lo que valdría hoy.
-- **Rentabilidad por cartera**: encadena los meses con el método de Dietz. Si faltan precios antiguos, usa los de tus operaciones y lo avisa.
-- **Riesgo**: 36 meses de rentabilidades con los pesos de hoy. La parte de cada posición es su covarianza con la cartera por su peso.
-- **Crisis**: aplica a la cartera de hoy lo que hizo cada valor en esas fechas. Si un valor no tenía precio, toma la media de su cartera.
-- **Plan**: 2.000 simulaciones a 10 años. La rentabilidad la pone el usuario y la volatilidad sale de sus posiciones.
-- Los avisos comparan datos con los límites del usuario. No son recomendaciones de inversión.
+La gráfica de Rentabilidad usa el valor de cada fin de mes y el de hoy, en euros, y encadena los meses con el método de Dietz. Si faltan precios antiguos, usa los de tus operaciones y lo avisa.
 
 ## Bloqueo
 
