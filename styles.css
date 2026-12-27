@@ -67,7 +67,7 @@ main{padding-bottom:calc(84px + var(--sab));outline:0}
 .curve .v{stroke:#fff;stroke-width:1;opacity:.5}.curve .d{fill:var(--mint);stroke:var(--navy);stroke-width:3}
 .curve+.wrap{padding-block:16px 20px}.hero .seg{background:var(--navy2);margin:0 auto}.hero .seg button{color:var(--onsoft)}
 .hero .seg button[aria-pressed=true]{background:var(--mint);color:var(--mintink)}
-.hero.plain{padding-bottom:16px}
+.hero.plain{padding-bottom:16px}.hero.plain .date{margin:6px 0 12px}
 .hero .stats{padding-top:0;gap:10px 14px}.hero .stats dd{margin-top:0}
 .hero .stats>div{min-width:0}.hero .stats :is(dt,dd,small){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.hero .stats small{min-height:20px}
 .seg{display:flex;background:var(--track);border-radius:12px;padding:3px;margin-bottom:14px}
@@ -172,7 +172,9 @@ summary::after{content:"";width:9px;height:9px;border:solid var(--soft);border-w
 .sheet{border:0;padding:0;background:var(--card);color:var(--ink);width:100%;max-width:100%;max-height:92dvh;margin:auto 0 0;border-radius:24px 24px 0 0;overflow:hidden}
 .sheet[open]{display:flex;flex-direction:column;animation:up .24s cubic-bezier(.2,.8,.2,1)}
 .sheet::backdrop{background:#050b18a6}
-.sheet header{display:flex;align-items:center;gap:8px;padding:12px 10px 8px 20px}.sheet header h2{flex:1;font-size:21px}
+.sheet header{display:flex;align-items:center;gap:8px;padding:12px 10px 8px 20px}#sheet-back{margin-left:-12px}#sheet-back[hidden]{display:none}
+.menu{margin-top:0}.menu button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:60px;text-align:left}.menu small{display:block;font-size:13.5px;color:var(--soft)}.menu svg{width:20px;height:20px;flex:none;color:var(--soft)}
+.part{font-size:15px;font-weight:600;color:var(--soft);margin:10px 4px -4px}.sheet header h2{flex:1;font-size:21px}
 #sheet-body{overflow:auto;padding:0 20px calc(24px + var(--sab));overscroll-behavior:contain}
 #sheet-body h3{font-size:16px;margin:24px 0 2px}#sheet-body h3:first-child{margin-top:6px}
 @keyframes up{from{transform:translateY(40px);opacity:0}}
