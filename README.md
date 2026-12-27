@@ -1,4 +1,4 @@
-# Visor Patrimonial 4.5
+# Visor Patrimonial 4.7
 
 App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Performance. Muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: los archivos se leen en el navegador y los datos se guardan solo en ese dispositivo.
 
@@ -22,15 +22,20 @@ App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Perfo
 - Los bloques `Resumen`, `Ingresos`, `Gastos` y `Patrimonio`, en ese orden. Ingresos y Gastos acaban en `Total`; Patrimonio, en `Total invertido`.
 - Cada fila entre `Patrimonio` y `Total invertido` es un activo. Si añades uno, aparece solo. Su tipo se deduce del nombre: `(RV)`, `(RF)`, `Oro`, `Cuentas`… Si no se reconoce, la app avisa y se elige en Ajustes.
 - Debajo pueden ir las notas de cada mes, el detalle por banco y el bloque `Presupuesto`.
-- Un mes cuenta como cerrado cuando ya ha terminado y tiene anotada `Rentab inv`. Un 0 cuenta como sin anotar. Mientras no se cierra, sus saldos se muestran como provisionales y no entran en las rentabilidades.
+- El mes en curso mezcla datos de ese mes y del anterior, así que solo aparece en una tarjeta orientativa de Inicio. No genera avisos.
+- Un mes cuenta como cerrado cuando ha terminado (o es su último día) y tiene anotada `Rentab inv`. Un 0 cuenta como sin anotar. Si ha terminado y falta ese dato, sus saldos se muestran como provisionales y no entran en las rentabilidades.
 - La fila del bróker, por ejemplo `IB (RF)`, cuenta como efectivo. Sus bonos y letras cuentan como renta fija si el detalle de debajo tiene filas como `Bonos IB` o `Letras IB`.
 
 ## Cálculos
 
-- **Rentabilidad**: cada mes, `Rentab inv` entre lo invertido al empezar más la mitad del dinero que entró o salió. Los meses se encadenan, así que aportar o retirar no la altera.
+- **Rentabilidad**: cada mes, `Rentab inv` entre lo invertido al empezar más la mitad del dinero que entró o salió. Los meses se encadenan, así que aportar o retirar casi no la altera. El dinero que entra o sale se deduce de los saldos, porque los traspasos entre cuentas e inversión no siempre se anotan. Si falta la rentabilidad de un mes intermedio, se calcula con los saldos y se avisa.
 - **TIR**: tiene en cuenta cuándo entró cada euro.
 - **Caídas**: sobre la rentabilidad encadenada, no sobre el saldo.
-- **Proyección**: 2.000 simulaciones en euros de hoy. Solo varía lo invertido; los vehículos no entran.
+- **Proyección**: 2.000 simulaciones en euros de hoy. Solo varía lo invertido; los vehículos no entran. La probabilidad es la de tener el objetivo en esa fecha.
+
+## Comprobación del Excel
+
+Antes de cambiar los datos, la app mira si faltan hojas, meses o la fila `Rentab inv`. Si falta algo, avisa y conserva lo anterior hasta que el usuario decida.
 
 ## Ajustes
 

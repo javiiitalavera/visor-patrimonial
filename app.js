@@ -1,13 +1,13 @@
-/* Visor Patrimonial v4.5 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v4.7 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
   const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-  const NOMBRE = { RV: 'Renta variable', RF: 'Renta fija', Oro: 'Oro', Broker: 'Efectivo en bróker', Cash: 'Cuentas', Fijos: 'Vehículos y otros' };
+  const NOMBRE = { RV: 'Renta variable', RF: 'Renta fija', Oro: 'Oro', Broker: 'Saldo en bróker', Cash: 'Cuentas', Fijos: 'Vehículos y otros' };
   const LS_DATA = 'visor_v4_datos', LS_SET = 'visor_v4_ajustes', LS_PP = 'visor_v4_pp';
 
   /* ── Estado ── */
-  const DEF = { tab: 'inicio', theme: 'auto', hide: false, map: {}, noLiquid: [], liquid: 5000, targetRF: 20, contrib: 500, ret: 6, infl: 2, save: null, goal: null, heroRange: '36', range: '36', from: null, to: null, comp: 'eur', view: 'resumen', group: 'cartera', sort: 'value', ppMap: {}, anBench: null, seen: [] };
+  const DEF = { tab: 'inicio', theme: 'auto', hide: false, map: {}, noLiquid: [], liquid: 5000, ret: 6, infl: 2, save: null, goal: null, heroRange: '36', range: '36', from: null, to: null, comp: 'eur', view: 'resumen', group: 'cartera', sort: 'value', ppMap: {}, anBench: null, seen: [] };
   const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   /** Ajustes guardados, sin los de funciones que ya no existen. */
@@ -18,7 +18,10 @@
   const persist = () => queue = queue.then(async () => {
     if (!K.on) return write(LS_SET, set) && (!model || write(LS_DATA, model)) && (!pp || write(LS_PP, pp));
     if (!K.isOpen) return true;
-    const e = await K.encrypt({ model, set, pp }); try { localStorage.removeItem(LS_PP); } catch { /* sin almacenamiento */ } return write(LS_DATA, e) && write(LS_SET, { theme: set.theme });
+    const e = await K.encrypt({ model, set, pp }), old = localStorage.getItem(LS_PP);
+    localStorage.removeItem(LS_PP); // libera sitio; si lo cifrado no cabe, vuelve a su lugar
+    if (!write(LS_DATA, e)) { if (old !== null) localStorage.setItem(LS_PP, old); return false; }
+    return write(LS_SET, { theme: set.theme });
   }).catch(() => false);
   const save = () => { if (K.on) persist(); else write(LS_SET, set); };
 
@@ -45,10 +48,13 @@
 
   /* ── Datos derivados ── */
   /** ¿Están ya todos los saldos del mes? Si falta alguno de los que había el mes anterior, el total engañaría. */
-  const full = (m, p) => m.ym === addYm(p.ym, 1) && Object.keys(p.assets).every(k => !p.assets[k] || m.assets[k]);
+  const full = (m, p) => {
+    if (m.ym !== addYm(p.ym, 1) || !m.inv) return false; const gone = C.sum(Object.keys(p.assets).filter(k => p.assets[k] && !m.assets[k]).map(k => Math.abs(p.assets[k])));
+    return !gone || p.pat + m.aho + m.dep - m.pat < gone / 2; // vendido: el dinero sigue en otra fila
+  };
   const pending = () => { const u = D.rev.items.filter(i => !set.seen.includes(i.id)); return { now: u.filter(i => i.ym >= addYm(D.L.ym, -11)), old: u.filter(i => i.ym < addYm(D.L.ym, -11)), seen: D.rev.items.filter(i => set.seen.includes(i.id)) }; };
   function derive() {
-    const { closed, open } = C.split(model);
+    const { closed, open, cur } = C.split(model);
     if (!closed.length) return null;
     const S = C.series(closed, model, set.map), L = S.at(-1), l12 = S.slice(-12), k = l12.length;
     const gas12 = C.sum(l12.map(s => s.gas)), aho12 = C.sum(l12.map(s => s.aho)), ing12 = C.sum(l12.map(s => s.ing));
@@ -59,7 +65,7 @@
     const S2 = [...S]; for (const m of open) { const p = S2.at(-1); if (!full(m, p)) break; S2.push({ ...m, prov: true, delta: m.pat - p.pat, b: C.breakdown(m, set.map) }); }
     const H = S2.at(-1), acc = Object.entries(H.accts), noLiq = C.sum(acc.filter(([n]) => set.noLiquid.includes(n)).map(([, v]) => v)), items = C.review(model, closed, open, set.map);
     items.items.forEach(i => { i.id = [i.ym, i.t, Math.round(i.d.a[1]), Math.round(i.d.b[1])].join('|'); });
-    return { S, L, S2, H, goal12, goal36, open, l12, k, gas12, aho12, ing12, inv, cash, fin, goal, monthly, real, vol: C.vol(S), years: C.byYear(S, model), liquid: (acc.length ? C.sum(acc.map(a => a[1])) : H.b.Cash) - noLiq, noLiq,
+    return { issues: C.check(model), S, L, S2, H, goal12, goal36, open, cur, l12, k, gas12, aho12, ing12, inv, cash, fin, goal, monthly, real, vol: C.vol(S), years: C.byYear(S, model), liquid: (acc.length ? C.sum(acc.map(a => a[1])) : H.b.Cash) - noLiq, noLiq,
       rent12: C.sum(l12.map(s => s.rent)), r12: C.twr(l12), rev: items };
   }
 
@@ -118,7 +124,7 @@
   const icons = {
     eye: '<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>',
     off: '<svg viewBox="0 0 24 24"><path d="M4 4l16 16M9.5 5.9A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-3 3.7M6 7.6A16 16 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4-.9"/></svg>',
-    up: '<svg viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>',
+    up: '<svg viewBox="0 0 24 24"><path d="M19.5 11A7.6 7.6 0 0 0 6 7.2L4 9.3M4 4.6v4.7h4.7M4.500 13A7.600 7.600 0 0 0 18 16.800l2-2.100M20 19.400v-4.700h-4.700"/></svg>',
     gear: '<svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
     next: '<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>'
   };
@@ -131,37 +137,41 @@
 
   /* ── Inicio ── */
   function inicio() {
-    const { L, S, open } = D, y = D.years.at(-1), nRev = pending().now.length + D.rev.unknown.length, last = open.at(-1) || L, lim = addYm(ymToday(), -1);
+    const { L, S, open, cur } = D, y = D.years.at(-1), nRev = pending().now.length + D.rev.unknown.length, last = cur || open.at(-1) || L, lim = addYm(ymToday(), -1);
     const parts = [['Ahorro', L.aho, 'RF'], ['Inversiones', L.rent, 'blue'], ['Depreciación', L.dep, 'Fijos']].filter(p => p[1]);
     const rest = L.delta === null ? 0 : L.delta - C.sum(parts.map(p => p[1])); if (Math.abs(rest) >= 5) parts.push(['Ajustes', rest, 'soft']);
     const neg = Math.max(0, ...parts.map(p => -p[1]), -(L.delta || 0)), pos = Math.max(0, ...parts.map(p => p[1]), L.delta || 0), T = neg + pos || 1, z = neg / T * 100;
     const mv = (t, v, c, tot) => `<span class="${tot ? 'tot' : ''}">${t}</span><span class="ax" style="--z:${z}%"><i style="background:var(--${c});left:${v < 0 ? z + v / T * 100 : z}%;width:${Math.abs(v) / T * 100}%"></i></span><b class="${tot ? 'tot' : ''}">${sgn(v)}</b>`;
     const g = Math.min(1, D.fin / D.goal), t = simulate().median, when = t < 0 ? null : addMonths(L, t);
-    const liq = set.liquid ? D.liquid / set.liquid : 1, o = open[0], est = o && full(o, L) ? o.inv - L.inv - o.flow : null;
+    const off = D.H.assets.Cuentas !== undefined && D.H.acctTotal !== null && Math.abs(D.H.assets.Cuentas - D.H.acctTotal) >= 50, liq = set.liquid ? D.liquid / set.liquid : 1, o = open[0], gain = (m, p) => C.noted(m) ? m.rent : full(m, p) ? m.inv - p.inv - m.flow : null, est = o && gain(o, L), prev = open.at(-1) || L, curG = cur && gain(cur, prev);
     return `<header class="hero"><div class="wrap">${bar('Mi patrimonio')}
         <p class="date" id="h-date"></p><p class="big" id="h-val"></p><div class="pills" id="h-pills"></div></div>
         <svg class="curve" id="curve" role="img" aria-label="Evolución del patrimonio. Desliza para ver cada mes."></svg>
         <div class="wrap">${seg('heroRange', [['12', '1 año'], ['36', '3 años'], ['60', '5 años'], ['all', 'Todo']])}</div></header>
       <div class="wrap grid">
-        ${model.r !== 45 ? `<button class="notice wide" data-act="load"><span>Elige otra vez tu Excel para separar los bonos del efectivo del bróker</span>${icons.next}</button>`
+        ${D.issues.length ? `<button class="notice wide" data-act="review"><span>${D.issues.length === 1 ? D.issues[0].t : `Hay ${D.issues.length} problemas al leer tu Excel que afectan a las cifras`}</span>${icons.next}</button>` : ''}
+        ${!(model.r >= 45) ? `<button class="notice wide" data-act="load"><span>Elige otra vez tu Excel para separar los bonos del efectivo del bróker</span>${icons.next}</button>`
           : last.ym < lim && new Date().getDate() >= 10 ? `<button class="notice wide" data-act="load"><span>Tus datos llegan hasta ${mName(last)}. Elige el Excel actualizado</span>${icons.next}</button>` : ''}
-        ${nRev ? `<button class="notice wide" data-act="review"><span>${nRev === 1 ? 'Hay 1 dato' : `Hay ${nRev} datos`} de tu Excel que no ${nRev === 1 ? 'cuadra' : 'cuadran'} del todo</span>${icons.next}</button>` : ''}
-        ${o ? `<section class="card wide"><div class="head"><h2>${cap(mName(o, false))}, sin cerrar</h2><span class="tag warn">Provisional</span></div>
-          <dl class="stats">${stat('Ahorro', sgn(o.aho))}${C.noted(o) ? stat('Rentabilidad', sgn(o.rent)) : est === null ? stat('Rentabilidad', '—', 'faltan saldos') : stat('Rentabilidad', sgn(est), 'según tus saldos')}</dl>
-          <p class="small soft" style="margin-top:12px">${C.noted(o) ? 'Entrará en las rentabilidades cuando termine el mes.' : `Falta «Rentab inv» de ${mName(o, false)} en tu Excel. Cuando la anotes y termine el mes, entrará en las rentabilidades.`}</p></section>` : ''}
+        ${nRev ? `<button class="notice wide" data-act="review"><span>${nRev > 1 ? `Hay ${nRev} datos de tu Excel que no cuadran del todo` : D.rev.unknown.length ? `¿De qué tipo es «${esc(D.rev.unknown[0])}»?` : `${pending().now[0].t}: ${eur(Math.abs(pending().now[0].d.a[1] - pending().now[0].d.b[1]))} en ${mName({ y: +pending().now[0].ym.slice(0, 4), m: +pending().now[0].ym.slice(5) }, false)}`}</span>${icons.next}</button>` : ''}
+        ${o ? `<section class="card wide"><div class="head"><h2>${cap(mName(o, false))}, sin cerrar</h2></div>
+          <dl class="stats">${stat('Ahorro', sgn(o.aho))}${est === null ? stat('Rentabilidad', '—', 'faltan saldos') : stat('Rentabilidad', sgn(est), 'según tus saldos')}</dl>
+          <p class="small soft" style="margin-top:12px">Falta «Rentab inv» de ${mName(o, false)} en tu Excel. Cuando la anotes, el mes entrará en las rentabilidades.</p>${o.gap && full(o, L) ? `<p style="margin-top:10px">Tu patrimonio es <b>${eur(Math.abs(o.gap))}</b> ${o.gap < 0 ? 'menor' : 'mayor'} de lo que sale con ese ahorro y esa rentabilidad. Revisa si falta actualizar algún saldo, como «Cuentas».</p>` : ''}</section>` : ''}
+        ${cur ? `<section class="card wide"><h2>${cap(mName(cur, false))}, en curso</h2>
+          <dl class="stats">${stat('Inversiones', curG === null ? '—' : sgn(curG), curG === null ? 'faltan saldos' : `${spct(curG / (prev.inv + cur.flow / 2))}, según tus saldos`)}${stat('Gastado', eur(cur.gas), 'lo anotado hasta ahora')}</dl>
+          <p class="small soft" style="margin-top:12px">Es orientativo: hasta que entra la nómina y cierras el mes, tu Excel mezcla datos de este mes y del anterior. Por eso el resto de la app llega hasta ${mName(prev, false)}.</p></section>` : ''}
         <section class="card"><h2>Qué movió tu patrimonio en ${mName(L, false)}</h2>
           <div class="move">${parts.map(p => mv(...p)).join('')}${mv('Total', L.delta || 0, 'ink', true)}</div>
           <button class="link" data-month="${L.ym}">Ver el mes completo</button></section>
         <section class="card"><div class="head"><h2>Objetivo de ${eur(D.goal)}</h2><b>${pct(g, 0)}</b></div>
           <div class="track"><i style="width:${g * 100}%"></i></div>
-          <p>${t === 0 ? 'Ya has llegado.' : when ? `Fecha estimada a este ritmo: <b>${mName(when)}</b>.` : 'A este ritmo harían falta más de 20 años.'}</p>
+          <p>${t === 0 ? 'Ya has llegado.' : when ? `A este ritmo, hacia <b>${when.y}</b>.` : 'A este ritmo harían falta más de 20 años.'}</p>
           <p class="small soft">Tienes ${eur(D.fin)} en inversiones y cuentas a cierre de ${mName(L, false)}, sin vehículos.</p>
           <button class="link" data-tab="futuro">Ver la proyección</button></section>
         <section class="card"><div class="head"><h2>Colchón de liquidez</h2><span class="tag ${liq >= .9 ? '' : 'warn'}">${liq >= 1 ? 'Completo' : pct(liq, 0) + ' del objetivo'}</span></div>
           <div class="track"><i style="width:${Math.max(0, Math.min(1, liq)) * 100}%"></i></div>
           <p><b>${eur(D.liquid)}</b> <span class="soft">de ${eur(set.liquid)}</span></p>
-          <p class="small soft">Da para ${N1.format(D.liquid / (D.gas12 / D.k))} meses de gasto.${D.noLiq ? ` No cuenta ${esc(set.noLiquid.filter(n => D.H.accts[n]).join(', '))} (${eur(D.noLiq)}).` : ''}</p></section>
-        <section class="card"><h2>Últimos 12 meses</h2><dl class="stats">
+          <p class="small soft">Da para ${N1.format(D.liquid / (D.gas12 / D.k))} meses de gasto.${off ? ` Es la suma de tus bancos, que no coincide con «Cuentas» (${eur(D.H.assets.Cuentas)}).` : ''}${D.noLiq ? ` No cuenta ${esc(set.noLiquid.filter(n => D.H.accts[n]).join(', '))} (${eur(D.noLiq)}).` : ''}</p></section>
+        <section class="card"><h2>Últimos 12 meses, hasta ${mName(L, false)}</h2><dl class="stats">
           ${stat('Ahorro al mes', eur(D.aho12 / D.k))}${stat('Tasa de ahorro', pct(D.aho12 / D.ing12))}
           ${stat('Gasto al mes', eur(D.gas12 / D.k))}${stat('Rentabilidad', spct(D.r12), sgn(D.rent12))}</dl></section>
         ${budgetCard()}
@@ -205,10 +215,8 @@
     if (set.view === 'posiciones') return posiciones();
     const { H: L, S2: S } = D, p1 = S.at(-2), tot = L.pat, cls = C.CLASES.filter(c => L.b[c]);
     const part = k => C.parts(L, k, set.map), prevA = (p, k) => p ? p.assets[k] ?? 0 : 0, dec = S.filter(s => s.y < L.y).at(-1);
-    const sc = C.splitContribution(L.b, set.contrib, set.targetRF / 100), diff = sc.now - set.targetRF / 100;
-    const months = set.contrib > 0 && sc.gap > 1 ? Math.ceil(sc.gap / (set.contrib * (1 - set.targetRF / 100))) + 1 : 1;
     const acc = Object.entries(L.accts).filter(([, v]) => v);
-    return plainHero('Cartera', stat('Invertido', eur(C.invested(L.b)), `según tu Excel, ${mShort(L.ym)}`) + stat('Renta fija', pct(sc.now), 'de lo invertido, no del total') + stat('Variación del mes', sgn(L.inv - (p1 ? p1.inv : 0)), 'incluye aportaciones') + stat('En cuentas', eur(L.b.Cash), pct(L.b.Cash / tot) + ' del patrimonio')) +
+    return plainHero('Cartera', stat('Invertido', eur(C.invested(L.b)), `según tu Excel, ${mShort(L.ym)}`) + stat('Renta fija', pct(L.b.RF / (C.invested(L.b) || 1)), 'de lo invertido, no del total') + stat('Variación del mes', sgn(L.inv - (p1 ? p1.inv : 0)), 'incluye aportaciones') + stat('En cuentas', eur(L.b.Cash), pct(L.b.Cash / tot) + ' del patrimonio')) +
       `<div class="wrap grid">${viewBar()}
       <section class="card"><h2>En qué está tu patrimonio</h2><p class="small soft">Saldos de ${mName(L)}${L.prov ? ', provisionales' : ''}. Porcentajes sobre el total, con cuentas y vehículos.</p>
         <div class="stack" aria-hidden="true">${cls.map(c => `<i style="background:var(--${c});flex:${Math.max(0, L.b[c])}"></i>`).join('')}</div>
@@ -216,12 +224,6 @@
           <ul class="rows">${Object.keys(L.assets).filter(k => { const q = part(k); return q[c] || (q[c] === 0 && Object.values(q).every(v => !v)); }).map(k => { const d = dec ? L.assets[k] - prevA(dec, k) : 0; return `<li><button class="row" data-asset="${esc(k)}"><span>${esc(k)}</span><b>${eur(part(k)[c])}</b><small>${sgn(L.assets[k] - prevA(p1, k))} en el mes</small><small>${sgn(d)} en ${L.y}</small></button></li>`; }).join('')}</ul>`).join('')}
         <p class="small soft" style="margin-top:8px">Las variaciones incluyen lo que aportas o retiras. Toca una fila para ver su historia.</p></section>
       <div style="display:grid;gap:inherit;align-content:start">
-      <section class="card"><h2>Dónde aportar este mes</h2><p class="small soft">Reparte tu aportación para acercarte a tu porcentaje de renta fija, sin vender nada. Con los saldos de ${mName(L, false)}.</p>
-        <div class="fields"><label class="f">Aportación<span class="in">${money('contrib', set.contrib, 100)}€</span></label>
-        <label class="f">Objetivo de renta fija<span class="in"><input inputmode="decimal" type="number" min="0" max="100" step="1" data-in="targetRF" value="${set.targetRF}">%</span></label></div>
-        <div class="split"><div><span>Renta fija</span><b>${eur(sc.rf)}</b></div><div><span>Renta variable</span><b>${eur(sc.rv)}</b></div></div>
-        <p>La renta fija pasaría del ${pct(sc.now)} al ${pct(sc.after)} de lo invertido.</p>
-        <p class="small soft">${Math.abs(diff) < .005 ? 'Ya estás en tu objetivo.' : diff < 0 ? (sc.gap > 1 ? `Aún faltarían ${eur(sc.gap)}. Aportando así cada mes, llegarías en unos ${months} meses.` : 'Con esta aportación llegas al objetivo.') : sc.rf ? 'Con esta aportación vuelves al objetivo.' : 'Estás por encima del objetivo, así que todo va a renta variable.'}</p></section>
       ${acc.length ? `<section class="card"><h2>Cuentas, por banco</h2><ul class="rows">${acc.map(([k, v]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b>${set.noLiquid.includes(k) ? '<small>No cuenta como liquidez</small>' : ''}</div></li>`).join('')}</ul></section>` : ''}</div>
       ${rangeBar()}
       <section class="card wide"><h2>Cómo ha cambiado el reparto</h2><div style="margin-top:12px">${seg('comp', [['eur', 'En euros'], ['pct', 'En porcentaje']], 'range')}</div>
@@ -325,7 +327,7 @@
   }
   function perfCard() {
     deriveX(); const b = anBench();
-    return `<section class="card wide"><h2>${pp ? 'Rentabilidad por cartera' : 'Rentabilidad de tu cartera'}</h2><p class="small soft">En qué se habrían convertido 100 € desde el principio del periodo, sin que influyan tus aportaciones.</p>
+    return `<section class="card wide"><h2>${pp ? 'Rentabilidad por cartera' : 'Rentabilidad de tu cartera'}</h2><p class="small soft">100 € al empezar el periodo, descontando tus aportaciones.</p>
       <label class="pick" style="grid-template-columns:minmax(0,340px)"><span style="font-size:14px;color:var(--soft)">Comparar con<select class="sel" data-in="anBench"><option value="nada">Nada</option><option value="fijo" ${b === 'fijo' ? 'selected' : ''}>6, 7 y 8 % anual</option>${benches().map(s => `<option value="${esc(s.n)}" ${s.i === b.i ? 'selected' : ''}>${esc(nick(s))}</option>`).join('')}</select></span></label>
       <div class="chart tall"><canvas id="c-ports" role="img" aria-label="Evolución de 100 euros en cada cartera"></canvas></div><div id="l-ports"></div></section>`;
   }
@@ -379,11 +381,16 @@
   }
 
   /* ── Rentabilidad ── */
+  /** Tinta blanca u oscura, la que más contraste dé sobre un color mezclado con la tarjeta. */
+  function ink(c, k) {
+    const h = v => { const x = css(v).slice(1), y = x.length === 3 ? [...x].map(q => q + q).join('') : x; return [0, 2, 4].map(i => parseInt(y.slice(i, i + 2), 16)); }, A = h(c), B = h('--card'), lum = v => { const [r, g, b] = v.map(x => (x /= 255) <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+    const L = lum(A.map((x, i) => x * k + B[i] * (1 - k))); return (L + .05) / .061 >= 4.6 ? '#0D1B33' : 1.05 / (L + .05) > (L + .05) / .05 ? '#fff' : '#000';
+  }
   function rentab() {
     const S = D.S, t = C.twr(S), an = C.annualize(t, S.length), tir = C.irr(S), y = D.years.at(-1), dd = S.reduce((a, b) => b.dd < a.dd ? b : a), ys = D.years.filter(a => a.r !== null).reverse();
-    const mx = .08, heat = r => { const a = Math.min(1, Math.abs(r) / mx), c = r >= 0 ? '--blue' : '--Fijos'; return `background:color-mix(in srgb,var(${c}) ${Math.round(8 + a * 80)}%,var(--card));color:${a > .8 ? '#fff' : 'var(--ink)'}`; };
+    const mx = .08, heat = r => { const a = Math.min(1, Math.abs(r) / mx), c = r >= 0 ? '--blue' : '--Fijos'; return `background:color-mix(in srgb,var(${c}) ${Math.round(8 + a * 80)}%,var(--card));color:${ink(c, .08 + a * .8)}`; };
     const cov = D.rent12 / D.gas12;
-    return plainHero('Rentabilidad', stat('Anual desde ' + S[0].y, spct(an), 'sin contar aportaciones') + stat('Anual de tu dinero', tir === null ? '—' : spct(tir), 'TIR, según cuándo aportaste') + stat(String(y.y), spct(y.r), sgn(y.rent)) + stat('Mayor caída', pct(dd.dd), mShort(dd.ym))) +
+    return plainHero('Rentabilidad', stat('Rentabilidad anual', spct(an), `media desde ${S[0].y}`) + stat('TIR anual', tir === null ? '—' : spct(tir), 'según tus aportaciones') + stat(`En ${y.y}`, spct(y.r), `${sgn(y.rent)}, hasta ${mShort(D.L.ym)}`) + stat('Mayor caída', pct(dd.dd), `${mShort(dd.ym)}, a cierre de mes`)) +
       `<div class="wrap grid">
       ${rangeBar()}
       ${perfCard()}
@@ -410,12 +417,12 @@
     simulate();
     const L = D.L, w = mc.median < 0 ? null : addMonths(L, mc.median), b = Object.entries(model.budgets).map(([y, v]) => ({ y: +y, ...v })).filter(v => v.fin && v.y > L.y);
     const fld = (t, k, v, u, step, x = '') => `<label class="f">${t}<span class="in">${u === '€' ? money(k, v, step, x) : `<input type="number" inputmode="decimal" min="0" step="${step}" data-in="${k}" value="${v}" ${x}>`}${u}</span></label>`, plan = C.sum(Object.keys(L.assets).filter(k => /^pp\b|pension/i.test(k)).map(k => L.assets[k]));
-    return plainHero('Futuro', stat('Objetivo', eur(D.goal), 'fijo hasta que lo cambies') + stat('Fecha estimada', mc.median === 0 ? 'Conseguido' : w ? cap(mName(w, false)) + ' ' + w.y : 'Más de 20 años', mc.median > 0 ? 'la mitad de las simulaciones ya ha llegado' : '') + stat('Tienes ahora', eur(D.fin), `sin vehículos, ${mShort(L.ym)}`) + stat('Cubre', N1.format(D.fin / (D.gas12 / D.k * 12)) + ' años', 'de tu gasto actual')) +
+    return plainHero('Futuro', stat('Objetivo', eur(D.goal), 'fijo hasta que lo cambies') + stat('Fecha estimada', mc.median === 0 ? 'Conseguido' : w ? 'Hacia ' + w.y : 'Más de 20 años', mc.median > 0 ? 'cuando lo tiene la mitad de las simulaciones' : '') + stat('Tienes ahora', eur(D.fin), `sin vehículos, ${mShort(L.ym)}`) + stat('Cubre', N1.format(D.fin / (D.gas12 / D.k * 12)) + ' años', 'de tu gasto actual')) +
       `<div class="wrap grid">
       <section class="card"><h2>Tus supuestos</h2><div class="fields">${fld('Rentabilidad anual', 'ret', set.ret, '%', .5, 'max="20"')}${fld('Inflación', 'infl', set.infl, '%', .5, 'max="15"')}${fld('Ahorro al mes', 'save', D.monthly, '€', 100)}${fld('Objetivo', 'goal', D.goal, '€', 10000)}</div>
         <p class="small soft" style="margin-top:12px">Como referencia, 25 veces tu gasto anual (regla del 4 %) serían ${eur(D.goal12)} con el último año y ${eur(D.goal36)} con la media de tres.</p>
         ${set.save !== null ? '<button class="link" data-act="auto">Volver a usar mi ahorro medio</button>' : '<p class="small soft" style="margin-top:8px">El ahorro es tu media de 12 meses.</p>'}</section>
-      <section class="card"><h2>Probabilidad de haber llegado</h2><ul class="rows">${[5, 10, 15, 20].map(n => `<li><div class="row"><span>En ${n} años <span class="soft">(${L.y + n})</span></span><b>${pct(mc.prob[n * 12], 0)}</b><span class="track"><i style="width:${mc.prob[n * 12] * 100}%"></i></span></div></li>`).join('')}</ul></section>
+      <section class="card"><h2>Probabilidad de tener tu objetivo</h2><ul class="rows">${[5, 10, 15, 20].map(n => `<li><div class="row"><span>En ${n} años <span class="soft">(${L.y + n})</span></span><b>${pct(mc.prob[n * 12], 0)}</b><span class="track"><i style="width:${mc.prob[n * 12] * 100}%"></i></span></div></li>`).join('')}</ul></section>
       <section class="card wide"><h2>Cómo puede evolucionar en 20 años</h2><p class="small soft">2.000 simulaciones en euros de hoy, con las subidas y bajadas que ha tenido tu cartera desde ${D.S[0].y} (${pct(D.vol * Math.sqrt(12))} de volatilidad anual).</p>
         <div class="chart tall"><canvas id="c-mc" role="img" aria-label="Abanico de proyecciones a 20 años"></canvas></div>
         <div class="scroll"><table class="fit"><thead><tr><th>Dentro de</th><th>Si va mal</th><th>Mediana</th><th>Si va bien</th></tr></thead><tbody>${[5, 10, 20].map(n => `<tr><td>${n} años</td><td>${eur(mc.bands[0][n * 12])}</td><td><b>${eur(mc.bands[2][n * 12])}</b></td><td>${eur(mc.bands[4][n * 12])}</td></tr>`).join('')}</tbody></table></div>
@@ -450,11 +457,11 @@
   }
   function openReview() {
     const r = D.rev, { now, old, seen } = pending(), item = i => `<li><div class="row"><span>${i.t}</span><b>${eur(Math.abs(i.d.a[1] - i.d.b[1]))}</b><small style="grid-column:1/-1">${cap(mName({ y: +i.ym.slice(0, 4), m: +i.ym.slice(5) }))}. ${i.d.a[0]}: ${eur(i.d.a[1])}. ${i.d.b[0]}: ${eur(i.d.b[1])}.</small>${set.seen.includes(i.id) ? '' : `<button class="link" data-ok="${esc(i.id)}">Ya lo he revisado</button>`}</div></li>`;
-    openSheet('Revisión del Excel', `<p class="soft">Compara unas celdas de tu Excel con otras. Nada de esto cambia tus datos. Si es un ajuste que hiciste a propósito, márcalo como revisado: solo volverá a avisar si cambian las cifras.</p>
-      ${r.unknown.length ? `<h3>Filas nuevas sin clasificar</h3><p>No sé de qué tipo son: <b>${r.unknown.map(esc).join(', ')}</b>. De momento cuentan como «${NOMBRE.Fijos}».</p><button class="link" data-act="settings">Clasificarlas en Ajustes</button>` : ''}
+    openSheet('Revisión del Excel', `${D.issues.length ? `<h3>Al leer el archivo</h3><ul class="rows">${D.issues.map(i => `<li><div class="row" style="display:block">${esc(i.t)}</div></li>`).join('')}</ul><p class="small soft">Corrígelo en el Excel y vuelve a elegirlo.</p>` : ''}<p class="soft" style="margin-top:10px">Compara unas celdas de tu Excel con otras. Nada de esto cambia tus datos. Si es un ajuste que hiciste a propósito, márcalo como revisado: solo volverá a avisar si cambian las cifras.</p>
+      ${r.unknown.length ? `<h3>Filas sin tipo claro</h3><p>No sé de qué tipo son: <b>${r.unknown.map(esc).join(', ')}</b>. De momento cuentan como ${r.unknown.map(k => `«${NOMBRE[C.classOf(k, set.map)]}»`).filter((x, i, l) => l.indexOf(x) === i).join(' y ')}.</p><button class="link" data-act="settings">Clasificarlas en Ajustes</button>` : ''}
       ${now.length ? `<h3>Último año</h3><ul class="rows">${now.map(item).join('')}</ul>` : ''}${old.length ? `<h3>Años anteriores</h3><ul class="rows">${old.map(item).join('')}</ul>` : ''}
       ${now.length + old.length > 1 ? '<div class="acts"><button class="btn line" data-act="okAll">Marcar todos como revisados</button></div>' : ''}${seen.length ? `<details><summary style="font-size:16px;margin-top:14px">Ya revisados (${seen.length})</summary><ul class="rows">${seen.map(item).join('')}</ul><button class="link" data-act="okNone">Volver a avisar de todos</button></details>` : ''}
-      ${!now.length && !old.length && !r.unknown.length ? '<p style="margin-top:14px"><b>Todo cuadra.</b></p>' : ''}${model.warnings.length ? `<h3>Al leer el archivo</h3><ul class="rows">${model.warnings.map(w => `<li><div class="row">${esc(w)}</div></li>`).join('')}</ul>` : ''}`);
+      ${!now.length && !old.length && !r.unknown.length && !D.issues.length ? '<p style="margin-top:14px"><b>Todo cuadra.</b></p>' : ''}`);
   }
   let canSave = true, dl = null;
   function openSettings() {
@@ -466,7 +473,7 @@
       <h3>Bloqueo</h3>${lockSettings()}
       <h3>Colchón de liquidez</h3><div class="set"><span>Objetivo</span><span class="in" style="margin:0">${money('liquid', set.liquid, 500, 'aria-label="Objetivo de liquidez"')}€</span></div>
       ${Object.keys(D.H.accts).map(k => `<label class="check"><span>${esc(k)} cuenta como liquidez</span><input type="checkbox" data-liq="${esc(k)}" ${set.noLiquid.includes(k) ? '' : 'checked'}></label>`).join('')}
-      <h3>Tipo de cada activo</h3><p class="small soft">Se deduce del nombre de la fila. Cámbialo si alguno no es correcto. En «Efectivo en bróker», los bonos y letras de tu detalle se cuentan aparte, como renta fija.</p>
+      <h3>Tipo de cada activo</h3><p class="small soft">Se deduce del nombre de la fila. Cámbialo si alguno no es correcto. En «Saldo en bróker», que junta efectivo y opciones, los bonos y letras de tu detalle se cuentan aparte, como renta fija.</p>
       ${labels.map(k => `<div class="set"><span>${esc(k)}</span><select class="sel" data-map="${esc(k)}" aria-label="Tipo de ${esc(k)}">${C.CLASES.map(c => `<option value="${c}" ${C.classOf(k, set.map) === c ? 'selected' : ''}>${NOMBRE[c]}</option>`).join('')}</select></div>`).join('')}
       ${canSave ? `<h3>Copia de tus ajustes</h3><p class="small soft">Guarda en un archivo tu objetivo, tus supuestos y los tipos de activo, no tus saldos. Va sin cifrar. Para recuperarlos, elige ese archivo con el botón de actualizar.</p><div class="acts"><button class="btn line" data-act="backup">Guardar copia</button></div>` : ''}
       <h3>Borrar datos</h3><p class="small soft">Quita de este dispositivo lo leído de tus archivos y tus ajustes. Los originales no se tocan.</p>
@@ -504,9 +511,10 @@
       const k = PP.detect(b); if (k === 'excel') xl = { f, b }; else if (k) port = { f, b, k }; else return fail(`No reconozco ${f.name}. Elige tu Excel de cuentas o el archivo de Portfolio Performance (.xml o .portfolio).`);
     }
     if (conf) { set = tidy({ ...set, ...conf }); await persist(); theme(); if (sheet.open) sheet.close(); if (model) render(); if (!xl && !port) return toast(model ? 'Ajustes recuperados' : 'Ajustes recuperados. Ahora elige tu Excel.'); }
-    if (xl) { if (!await loadExcel(xl.f, xl.b)) return; } else if (!model) return fail('Ese es el archivo de Portfolio Performance. Elige también tu Excel de cuentas.');
-    if (port) { if (port.k === 'pp-clave') askPass(port); else await loadPP(port.f, port.b); }
+    if (xl) { if (!await loadExcel(xl.f, xl.b, port)) return; } else if (!model) return fail('Ese es el archivo de Portfolio Performance. Elige también tu Excel de cuentas.');
+    if (port) await openPort(port);
   }
+  const openPort = async p => { if (p.k === 'pp-clave') askPass(p); else await loadPP(p.f, p.b); };
   function askPass(p, bad) {
     openSheet('Archivo con contraseña', `<p class="soft">${esc(p.f.name)} está protegido. La contraseña solo se usa ahora para abrirlo y no se guarda.</p><form id="pass-form"><input class="pass" id="pass" type="password" autocomplete="off" aria-label="Contraseña de Portfolio Performance">${bad ? '<p class="neg" role="alert">Esa contraseña no abre el archivo.</p>' : ''}<div class="acts"><button class="btn">Abrir</button></div></form>`);
     $('#pass').focus(); $('#pass-form').onsubmit = async e => { e.preventDefault(); const v = $('#pass').value; $('#pass').value = ''; await loadPP(p.f, p.b, v, () => askPass(p, true)); };
@@ -523,17 +531,30 @@
       toast(off && m.local.length ? 'Sin conexión: uso los cambios de divisa de tus operaciones' : ok ? 'Posiciones actualizadas' : 'Listo, pero no caben en este navegador: tendrás que elegir el archivo cada vez.');
     } catch (e) { if (e.message === 'clave' && retry) return retry(); console.error(e); fail(e.message); }
   }
-  async function loadExcel(file, bytes) {
+  let held = null;
+  async function loadExcel(file, bytes, port) {
     toast('Leyendo el Excel…');
     try {
       if (!window.XLSX) await script('xlsx.full.min.js');
       const m = window.VisorParser.parseWorkbook(window.XLSX, bytes);
       if (!C.split(m).closed.length) throw new Error('He leído el archivo, pero no hay ningún mes cerrado con datos.');
       if (K.on && !K.isOpen) return false; // se bloqueó mientras leía
-      m.fileName = file.name; m.loadedAt = Date.now(); model = m; $('#error').hidden = true;
-      const ok = await persist(); if (!model) return false; if (sheet.open) sheet.close(); render(true);
-      toast(ok ? `Listo: datos hasta ${mName(D.L)}` : 'Listo. Este navegador no deja guardarlos: tendrás que elegir el Excel cada vez.'); return true;
+      m.fileName = file.name; const bad = C.check(m).filter(i => i.stop); if (bad.length) { held = { m, port }; askExcel(bad); return false; }
+      return await useExcel(m);
     } catch (e) { console.error(e); fail(/password|encrypt/i.test(e.message) ? 'El Excel tiene contraseña. Guárdalo sin ella y vuelve a probar.' : e.message); return false; }
+  }
+  /** Algo del archivo cambiaría las cifras: decide el usuario, y lo anterior sigue intacto mientras tanto. */
+  function askExcel(bad) {
+    toast(''); $('#toast').classList.remove('on');
+    openSheet('Tu Excel tiene algo raro', `<p>${model ? 'No lo he cargado: sigues viendo los datos de antes.' : 'Todavía no lo he cargado.'} Si lo uso así, las cifras saldrían mal.</p><ul class="rows">${bad.map(i => `<li><div class="row" style="display:block">${esc(i.t)}</div></li>`).join('')}</ul>
+      <div class="acts"><button class="btn" data-act="load">Elegir otro archivo</button><button class="btn line" data-act="anyway">Usarlo de todos modos</button></div>`);
+  }
+  async function useExcel(m) {
+    try {
+      m.loadedAt = Date.now(); model = m; $('#error').hidden = true;
+      const ok = await persist(); if (!model) return false; if (sheet.open) sheet.close(); render(true);
+      toast(ok ? `Listo: datos hasta ${mName(D.H)}` : 'Listo. Este navegador no deja guardarlos: tendrás que elegir el Excel cada vez.'); return true;
+    } catch (e) { console.error(e); fail(e.message); return false; }
   }
 
   /** Copia de los ajustes. Lo que se abre se comprueba campo a campo antes de usarlo. */
@@ -613,7 +634,7 @@
       if (mode === 'new') { first = p; lockScreen('again', then); }
       else if (mode === 'again') {
         if (p !== first) { lockScreen('new', then); wrong('No coinciden. Elígelo otra vez.'); }
-        else { first = ''; const fresh = !K.on; await K.setPin(p); await persist(); if (fresh && bioOk) offerBio(); else { hideLock(); openSettings(); toast('Código guardado'); } }
+        else { first = ''; const fresh = !K.on; await K.setPin(p); if (!await persist() && fresh) { K.remove(); hideLock(); openSettings(); toast('No he podido guardar tus datos cifrados. El código no se ha activado.'); } else if (fresh && bioOk) offerBio(); else { hideLock(); openSettings(); toast('Código guardado'); } }
       } else if (await K.tryPin(p)) { const n = then; if (mode === 'unlock') await enter(); else { hideLock(); n && await n(); } }
       else wrong('Ese no es el código.');
     } catch (e) { console.error(e); wrong('No se ha podido completar. Prueba otra vez.'); }
@@ -633,7 +654,7 @@
     hideLock(); theme(); if (model) render(true); else { blank(); $('#welcome').hidden = false; }
   }
   async function lockNow() {
-    await queue; killCharts(); model = pp = D = X = mc = null; mcKey = ''; K.close(); $('#main').innerHTML = ''; $('#sheet-body').innerHTML = ''; $('#app').hidden = $('#welcome').hidden = true; blank();
+    await queue; killCharts(); model = pp = D = X = mc = held = null; mcKey = ''; K.close(); $('#main').innerHTML = ''; $('#sheet-body').innerHTML = ''; $('#app').hidden = $('#welcome').hidden = true; blank();
     lockScreen('unlock'); if (K.bio && !document.hidden) setTimeout(() => byBio(true), 250);
   }
   function offerBio() {
@@ -661,7 +682,11 @@
   /* ── Eventos ── */
   const ACT = {
     pinNew: () => lockScreen('new'), pinChange: () => lockScreen('check', () => lockScreen('new')),
-    pinOff: () => lockScreen('check', async () => { K.remove(); await persist(); openSettings(); toast('Código quitado'); }),
+    pinOff: () => lockScreen('check', async () => {
+      // Primero se guarda sin cifrar y solo después se tira la clave.
+      await queue; const ok = (!pp || write(LS_PP, pp)) && (!model || write(LS_DATA, model)) && write(LS_SET, set); if (ok) K.remove(); else await persist();
+      openSettings(); toast(ok ? 'Código quitado' : 'No he podido guardar los datos sin cifrar. El código sigue puesto.');
+    }),
     lockNow, lockCancel: () => { first = ''; hideLock(); openSettings(); },
     bioOn: async () => { await bioOn(); hideLock(); openSettings(); }, bioLater: () => { hideLock(); openSettings(); toast('Código guardado'); },
     forgot: () => { mode = ''; $('#lock-title').textContent = 'Empezar de cero'; say('Sin el código no se puede leer lo guardado. Se borrará de este dispositivo y tendrás que volver a elegir tu Excel.');
@@ -669,6 +694,7 @@
     back: () => lockScreen('unlock'),
     load: () => { picking = Date.now(); $('#file').click(); }, close: () => sheet.close(), settings: openSettings, review: openReview, csv,
     backup,
+    anyway: async () => { const h = held; held = null; if (h && await useExcel(h.m) && h.port) await openPort(h.port); },
     okAll: () => { const p = pending(); set.seen = [...set.seen, ...p.now, ...p.old].map(i => i.id || i); save(); render(); openReview(); },
     okNone: () => { set.seen = []; save(); render(); openReview(); },
     hide: () => { set.hide = !set.hide; save(); render(); },

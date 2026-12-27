@@ -1,4 +1,4 @@
-/* Visor Patrimonial v4.5 — lector del Excel.
+/* Visor Patrimonial v4.6 — lector del Excel.
  * Lee cada hoja de año por BLOQUES (Resumen, Ingresos, Gastos, Patrimonio), no por
  * etiquetas sueltas: así «Caixa» (detalle de cuentas) no se suma dos veces y una fila
  * nueva dentro de Patrimonio se detecta sola. */
@@ -38,6 +38,9 @@
     if (/^x3$|ocean|coche|vehiculo|moto|vivienda|piso|garaje/.test(l)) return 'Fijos';
     return null;
   }
+
+  /** ¿El nombre dice claramente de qué tipo es? «Fondos defensivos» no: se cuenta como renta variable, pero se pregunta. */
+  const sure = label => !!autoClass(label) && !(/^fondos? \S/.test(norm(label)) && !/\br[fv]\b|\boro\b/.test(norm(label)));
 
   function parseYear(aoa, year, warnings) {
     const lab = r => norm(aoa[r] && aoa[r][0]);
@@ -119,7 +122,7 @@
       budget = { ing: b['ingresos'] ?? 0, gas: Math.abs(b['gastos'] ?? 0), aho: b['ahorro'] ?? 0, flow: b['inversiones'] ?? 0,
         rent: b['rentabilidad inversiones'] ?? 0, dep: b['depreciacion'] ?? 0, ini: b['inicio ano'] ?? null, fin: b['fin ano'] ?? null };
     }
-    return { months, budget };
+    return { months, budget, noRent: R.rent < 0 };
   }
 
   // Hoja «Resumen»: solo hace falta para los años sin hoja propia (2016–2018).
@@ -141,10 +144,10 @@
     const toAoa = n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, blankrows: true });
     const years = wb.SheetNames.filter(n => /^\s*(19|20)\d{2}\s*$/.test(n)).sort((a, b) => a - b);
     if (!years.length) throw new Error('Este archivo no tiene hojas con nombre de año (2025, 2026…). ¿Es Cuentas.xlsx?');
-    const months = [], budgets = {};
+    const months = [], budgets = {}, noRent = [];
     years.forEach(n => {
       const y = parseInt(n, 10), r = parseYear(toAoa(n), y, warnings);
-      if (r) { months.push(...r.months); if (r.budget) budgets[y] = r.budget; }
+      if (r) { months.push(...r.months); if (r.budget) budgets[y] = r.budget; if (r.noRent) noRent.push(y); }
     });
     // «Deuda X» pasó a llamarse «Alguien X»: es la misma fila si nunca coinciden en el mismo mes.
     const names = [...new Set(months.flatMap(m => Object.keys(m.assets)))];
@@ -154,8 +157,8 @@
     });
     const res = wb.SheetNames.find(n => norm(n) === 'resumen');
     if (!months.length) throw new Error('He abierto el archivo, pero no reconozco la estructura de ninguna hoja de año.');
-    return { v: 4, r: 45, months, budgets, annual: res ? parseResumen(toAoa(res)) : [], warnings };
+    return { v: 4, r: 46, noRent, others: wb.SheetNames.filter(n => !years.includes(n)), months, budgets, annual: res ? parseResumen(toAoa(res)) : [], warnings };
   }
 
-  root.VisorParser = { parseWorkbook, autoClass, norm, num };
+  root.VisorParser = { parseWorkbook, autoClass, sure, norm, num };
 })(typeof window !== 'undefined' ? window : globalThis);

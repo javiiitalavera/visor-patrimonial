@@ -1,11 +1,13 @@
-/* Visor Patrimonial v4.5 — cálculos. Sin acceso a la pantalla: solo números. */
+/* Visor Patrimonial v4.7 — cálculos. Sin acceso a la pantalla: solo números. */
 (function (root) {
   'use strict';
   const CLASES = ['RV', 'RF', 'Oro', 'Broker', 'Cash', 'Fijos'];
   const sum = a => a.reduce((x, y) => x + y, 0);
   const P = () => root.VisorParser;
 
-  const ymNow = (d = new Date()) => d.getFullYear() * 100 + d.getMonth() + 1;
+  const ymOf = d => d.getFullYear() * 100 + d.getMonth() + 1;
+  /** Primer mes que aún no se puede cerrar. El último día ya se puede cerrar el mes, que es cuando entra la nómina. */
+  const ymNow = (t = new Date()) => { const d = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1); return ymOf(d); };
   const hasData = m => m.pat !== 0 && (m.ing !== 0 || m.gas !== 0) && m.inv !== 0;
 
   /** Un 0 exacto con dinero invertido es una celda sin rellenar, como la que trae la hoja de un año nuevo. */
@@ -16,7 +18,9 @@
     const lim = ymNow(today), withData = model.months.filter(hasData);
     let last = -1;
     withData.forEach((m, i) => { if (m.y * 100 + m.m < lim && noted(m)) last = i; });
-    return { closed: withData.slice(0, last + 1), open: withData.slice(last + 1) };
+    // open: meses terminados sin cerrar. cur: el que está en curso, que mezcla datos de este mes y del anterior.
+    const rest = withData.slice(last + 1), hoy = ymOf(today), n = m => m.y * 100 + m.m;
+    return { closed: withData.slice(0, last + 1), open: rest.filter(m => n(m) < hoy), cur: rest.find(m => n(m) === hoy) || null };
   }
 
   const classOf = (label, map) => (map && map[label]) || P().autoClass(label) || 'Fijos';
@@ -42,8 +46,10 @@
   /** Series derivadas de los meses cerrados. */
   function series(closed, model, map) {
     const prevYear = (model.annual || []).find(a => a.y === closed[0].y - 1);
-    let prev = prevYear && prevYear.inv ? prevYear.inv : 0, idx = 1, peak = 1, peakP = 0;
+    // Sin saldo inicial en la hoja Resumen, se deduce del primer mes: lo que había antes de aportar y ganar.
+    const f = closed[0]; let prev = prevYear && prevYear.inv ? prevYear.inv : Math.max(0, f.inv - (f.rent || 0) - f.flow), idx = 1, peak = 1, peakP = 0;
     return closed.map((m, i) => {
+      if (!noted(m)) m = { ...m, rent: m.inv - prev - m.flow, estRent: true }; // hueco en medio del histórico: sale de los saldos, y se avisa
       // Dietz: la aportación del mes cuenta como si entrara a mitad de mes.
       // El flujo se deduce de los saldos, porque a veces mueves dinero entre cuentas e inversión sin anotarlo.
       const flujo = prev > 0 ? m.inv - prev - m.rent : m.flow, base = prev + flujo / 2, r = base > 0 ? m.rent / base : 0;
@@ -86,48 +92,58 @@
     return L;
   }
 
-  /** Reparto de una aportación para acercarse al objetivo de renta fija, sin vender nada. */
-  function splitContribution(b, amount, targetRF) {
-    const I = invested(b), want = targetRF * (I + amount) - b.RF, rf = Math.min(Math.max(want, 0), amount), rv = amount - rf;
-    return { rf, rv, now: I ? b.RF / I : 0, after: I + amount ? (b.RF + rf) / (I + amount) : 0, gap: targetRF * (I + amount) - (b.RF + rf) };
-  }
-
   function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
   /** Montecarlo en euros de hoy. Solo lo invertido sube y baja; las cuentas se mantienen y los vehículos no entran.
    *  `real` es la rentabilidad anual por encima de la inflación (la de la trayectoria mediana sin aportaciones). */
   function monteCarlo({ inv, cash, monthly, real, vol, years, goal, iter = 2000 }) {
-    const N = years * 12, mu = Math.log(1 + real) / 12, rand = rng(20260101), cur = new Float64Array(iter).fill(inv), hit = new Int32Array(iter).fill(-1);
+    const N = years * 12, mu = Math.log(1 + real) / 12, rand = rng(20260101), cur = new Float64Array(iter).fill(inv);
     let spare = null;
     const z = () => { if (spare !== null) { const s = spare; spare = null; return s; } const u = Math.sqrt(-2 * Math.log(1 - rand())), a = 2 * Math.PI * rand(); spare = u * Math.sin(a); return u * Math.cos(a); };
-    const Q = [0.05, 0.25, 0.5, 0.75, 0.95], bands = Q.map(() => [inv + cash]), prob = [inv + cash >= goal ? 1 : 0]; let hits = 0;
-    for (let k = 0; k < iter; k++) if (inv + cash >= goal) { hit[k] = 0; hits++; }
+    const Q = [0.05, 0.25, 0.5, 0.75, 0.95], bands = Q.map(() => [inv + cash]), prob = [inv + cash >= goal ? 1 : 0];
     for (let t = 1; t <= N; t++) {
+      let hits = 0; // las que están por encima en ese mes, no las que pasaron por ahí alguna vez
       for (let k = 0; k < iter; k++) {
         cur[k] = Math.max(0, cur[k] * Math.exp(mu + vol * z()) + monthly);
-        if (hit[k] < 0 && cur[k] + cash >= goal) { hit[k] = t; hits++; }
+        if (cur[k] + cash >= goal) hits++;
       }
       const o = Float64Array.from(cur).sort(); Q.forEach((q, j) => bands[j].push(o[Math.floor(q * (iter - 1))] + cash)); prob.push(hits / iter);
     }
     return { bands, prob, median: prob.findIndex(p => p >= 0.5) };
   }
 
+  /** Problemas de lectura que cambiarían las cifras sin que se note. `stop`: mejor no usar el archivo sin preguntar. */
+  function check(model, today = new Date()) {
+    const out = [], M = model.months, MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'], nm = m => `${MES[m.m - 1]} de ${m.y}`;
+    const add = (t, stop = true) => out.push({ t, stop }), ys = [...new Set(M.map(m => m.y))], now = today.getFullYear();
+    (model.warnings || []).forEach(w => add(w));
+    for (let y = Math.min(...ys); y < Math.max(now, ...ys); y++) if (!ys.includes(y) && y <= now && !(model.warnings || []).some(w => w.includes('Hoja ' + y))) { const h = (model.others || []).find(n => n.includes(y)); add(`Falta la hoja de ${y}.${h ? ` Hay una que se llama «${h}»: ponle solo «${y}».` : ''}`); }
+    (model.noRent || []).filter(y => y <= now).forEach(y => add(`En la hoja ${y} no encuentro la fila «Rentab inv».`));
+    const D = M.map((m, i) => hasData(m) ? i : -1).filter(i => i >= 0), lim = ymNow(today);
+    if (D.length) M.slice(D[0], D.at(-1)).filter(m => !hasData(m) && m.y * 100 + m.m < lim).forEach(m => add(`En ${nm(m)} falta ${m.inv === 0 ? 'el total invertido' : m.pat === 0 ? 'el patrimonio' : 'lo ingresado y gastado'}, así que ese mes no cuenta.`));
+    const { closed } = split(model, today); closed.filter(m => !noted(m) && !(model.noRent || []).includes(m.y)).forEach(m => add(`Falta «Rentab inv» en ${nm(m)}. Uso la que sale de tus saldos.`, false));
+    if (closed.length && !(model.annual || []).some(a => a.y === closed[0].y - 1 && a.inv)) add(`No encuentro en la hoja Resumen el capital invertido a cierre de ${closed[0].y - 1}. Lo deduzco del primer mes.`, false);
+    return out;
+  }
+
   /** Descuadres del propio Excel. */
   function review(model, closed, open, map) {
     const out = [], add = (m, t, d) => out.push({ ym: m.ym, t, d });
     closed.concat(open).forEach((m, i, L) => {
-      const isOpen = i >= closed.length, recent = i >= closed.length - 12; // el detalle por banco y la rentabilidad, solo el último año
+      const recent = i >= closed.length - 12; // el detalle por banco y la rentabilidad, solo el último año
       if (Math.abs(m.pat - m.sum) >= 5) add(m, 'Patrimonio y suma de activos no coinciden', { a: ['Resumen', m.pat], b: ['Suma', m.sum] });
       if (Math.abs(m.aho - (m.ing - m.gas)) >= 5) add(m, 'El ahorro no es ingresos menos gastos', { a: ['Ahorro', m.aho], b: ['Ingresos − gastos', m.ing - m.gas] });
       const p = L[i - 1];
       if (recent && p && noted(m)) { const calc = m.inv - p.inv - m.flow; if (Math.abs(calc - m.rent) >= 100) add(m, 'La rentabilidad no cuadra con lo invertido', { a: ['Anotada', m.rent], b: ['Según saldos', calc] }); }
+      // Lo que cambia el patrimonio debe salir de lo ahorrado, lo ganado y lo depreciado.
+      if (p && m.pat && p.pat && (m.y - p.y) * 12 + m.m - p.m === 1) { const rent = noted(m) ? m.rent : m.inv - p.inv - m.flow, exp = p.pat + m.aho + rent + m.dep; if (Math.abs(m.pat - exp) >= 100) { m.gap = m.pat - exp; add(m, 'El patrimonio no cuadra con lo ahorrado y lo ganado', { a: ['Patrimonio', m.pat], b: ['Debería ser', exp] }); } }
       const cu = m.assets['Cuentas'];
-      if (recent && cu !== undefined && m.acctTotal !== null && Math.abs(cu - m.acctTotal) >= 50) add(m, '«Cuentas» no coincide con el detalle por banco' + (isOpen ? ' (mes en curso)' : ''), { a: ['Cuentas', cu], b: ['Detalle', m.acctTotal] });
+      if (recent && cu !== undefined && m.acctTotal !== null && Math.abs(cu - m.acctTotal) >= 50) add(m, '«Cuentas» no coincide con el detalle por banco', { a: ['Cuentas', cu], b: ['Detalle', m.acctTotal] });
     });
     const seen = new Set(); model.months.forEach(m => Object.keys(m.assets).forEach(k => seen.add(k)));
-    const unknown = [...seen].filter(k => !P().autoClass(k) && !(map && map[k]));
+    const unknown = [...seen].filter(k => !P().sure(k) && !(map && map[k]));
     return { items: out.reverse(), unknown };
   }
 
-  root.VisorCalc = { CLASES, sum, split, noted, classOf, parts, breakdown, invested, series, twr, annualize, irr, vol, byYear, splitContribution, monteCarlo, review };
+  root.VisorCalc = { CLASES, sum, split, noted, classOf, parts, breakdown, invested, series, twr, annualize, irr, vol, byYear, monteCarlo, review, check };
 })(typeof window !== 'undefined' ? window : globalThis);
