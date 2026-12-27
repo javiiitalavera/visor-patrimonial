@@ -1,4 +1,4 @@
-/* Visor Patrimonial v4.7 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v4.8 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -63,9 +63,10 @@
     const real = (1 + set.ret / 100) / (1 + set.infl / 100) - 1;
     // H: el último mes con todos los saldos, aunque falte cerrarlo. Vale para saldos; las rentabilidades acaban en L.
     const S2 = [...S]; for (const m of open) { const p = S2.at(-1); if (!full(m, p)) break; S2.push({ ...m, prov: true, delta: m.pat - p.pat, b: C.breakdown(m, set.map) }); }
-    const H = S2.at(-1), acc = Object.entries(H.accts), noLiq = C.sum(acc.filter(([n]) => set.noLiquid.includes(n)).map(([, v]) => v)), items = C.review(model, closed, open, set.map);
+    // N: lo último que hay, incluido el mes en curso si tiene todos los saldos. Solo se usa en Inicio.
+    const H = S2.at(-1), N = cur && full(cur, H) ? { ...cur, prov: true, now: true, delta: cur.pat - H.pat } : H, S3 = N === H ? S2 : [...S2, N], acc = Object.entries(N.accts), noLiq = C.sum(acc.filter(([n]) => set.noLiquid.includes(n)).map(([, v]) => v)), items = C.review(model, closed, open, set.map);
     items.items.forEach(i => { i.id = [i.ym, i.t, Math.round(i.d.a[1]), Math.round(i.d.b[1])].join('|'); });
-    return { issues: C.check(model), S, L, S2, H, goal12, goal36, open, cur, l12, k, gas12, aho12, ing12, inv, cash, fin, goal, monthly, real, vol: C.vol(S), years: C.byYear(S, model), liquid: (acc.length ? C.sum(acc.map(a => a[1])) : H.b.Cash) - noLiq, noLiq,
+    return { issues: C.check(model), S, L, S2, H, S3, N, goal12, goal36, open, cur, l12, k, gas12, aho12, ing12, inv, cash, fin, goal, monthly, real, vol: C.vol(S), years: C.byYear(S, model), liquid: (acc.length ? C.sum(acc.map(a => a[1])) : N.assets.Cuentas || 0) - noLiq, noLiq,
       rent12: C.sum(l12.map(s => s.rent)), r12: C.twr(l12), rev: items };
   }
 
@@ -143,7 +144,7 @@
     const neg = Math.max(0, ...parts.map(p => -p[1]), -(L.delta || 0)), pos = Math.max(0, ...parts.map(p => p[1]), L.delta || 0), T = neg + pos || 1, z = neg / T * 100;
     const mv = (t, v, c, tot) => `<span class="${tot ? 'tot' : ''}">${t}</span><span class="ax" style="--z:${z}%"><i style="background:var(--${c});left:${v < 0 ? z + v / T * 100 : z}%;width:${Math.abs(v) / T * 100}%"></i></span><b class="${tot ? 'tot' : ''}">${sgn(v)}</b>`;
     const g = Math.min(1, D.fin / D.goal), t = simulate().median, when = t < 0 ? null : addMonths(L, t);
-    const off = D.H.assets.Cuentas !== undefined && D.H.acctTotal !== null && Math.abs(D.H.assets.Cuentas - D.H.acctTotal) >= 50, liq = set.liquid ? D.liquid / set.liquid : 1, o = open[0], gain = (m, p) => C.noted(m) ? m.rent : full(m, p) ? m.inv - p.inv - m.flow : null, est = o && gain(o, L), prev = open.at(-1) || L, curG = cur && gain(cur, prev);
+    const off = !D.N.now && D.H.assets.Cuentas !== undefined && D.H.acctTotal !== null && Math.abs(D.H.assets.Cuentas - D.H.acctTotal) >= 50, liq = set.liquid ? D.liquid / set.liquid : 1, o = open[0], gain = (m, p) => C.noted(m) ? m.rent : full(m, p) ? m.inv - p.inv - m.flow : null, est = o && gain(o, L), prev = open.at(-1) || L, curG = cur && gain(cur, prev);
     return `<header class="hero"><div class="wrap">${bar('Mi patrimonio')}
         <p class="date" id="h-date"></p><p class="big" id="h-val"></p><div class="pills" id="h-pills"></div></div>
         <svg class="curve" id="curve" role="img" aria-label="Evolución del patrimonio. Desliza para ver cada mes."></svg>
@@ -158,7 +159,7 @@
           <p class="small soft" style="margin-top:12px">Falta «Rentab inv» de ${mName(o, false)} en tu Excel. Cuando la anotes, el mes entrará en las rentabilidades.</p>${o.gap && full(o, L) ? `<p style="margin-top:10px">Tu patrimonio es <b>${eur(Math.abs(o.gap))}</b> ${o.gap < 0 ? 'menor' : 'mayor'} de lo que sale con ese ahorro y esa rentabilidad. Revisa si falta actualizar algún saldo, como «Cuentas».</p>` : ''}</section>` : ''}
         ${cur ? `<section class="card wide"><h2>${cap(mName(cur, false))}, en curso</h2>
           <dl class="stats">${stat('Inversiones', curG === null ? '—' : sgn(curG), curG === null ? 'faltan saldos' : `${spct(curG / (prev.inv + cur.flow / 2))}, según tus saldos`)}${stat('Gastado', eur(cur.gas), 'lo anotado hasta ahora')}</dl>
-          <p class="small soft" style="margin-top:12px">Es orientativo: hasta que entra la nómina y cierras el mes, tu Excel mezcla datos de este mes y del anterior. Por eso el resto de la app llega hasta ${mName(prev, false)}.</p></section>` : ''}
+          <p class="small soft" style="margin-top:12px">${D.N.now ? 'Son datos provisionales, como la cifra de arriba: hasta que entra la nómina, tu Excel mezcla saldos de este mes y del anterior.' : `Aún faltan saldos de este mes, así que arriba ves ${mName(prev, false)}.`} Las demás pantallas llegan hasta ${mName(prev, false)}.</p></section>` : ''}
         <section class="card"><h2>Qué movió tu patrimonio en ${mName(L, false)}</h2>
           <div class="move">${parts.map(p => mv(...p)).join('')}${mv('Total', L.delta || 0, 'ink', true)}</div>
           <button class="link" data-month="${L.ym}">Ver el mes completo</button></section>
@@ -169,8 +170,8 @@
           <button class="link" data-tab="futuro">Ver la proyección</button></section>
         <section class="card"><div class="head"><h2>Colchón de liquidez</h2><span class="tag ${liq >= .9 ? '' : 'warn'}">${liq >= 1 ? 'Completo' : pct(liq, 0) + ' del objetivo'}</span></div>
           <div class="track"><i style="width:${Math.max(0, Math.min(1, liq)) * 100}%"></i></div>
-          <p><b>${eur(D.liquid)}</b> <span class="soft">de ${eur(set.liquid)}</span></p>
-          <p class="small soft">Da para ${N1.format(D.liquid / (D.gas12 / D.k))} meses de gasto.${off ? ` Es la suma de tus bancos, que no coincide con «Cuentas» (${eur(D.H.assets.Cuentas)}).` : ''}${D.noLiq ? ` No cuenta ${esc(set.noLiquid.filter(n => D.H.accts[n]).join(', '))} (${eur(D.noLiq)}).` : ''}</p></section>
+          <p><b>${eur(D.liquid)}</b> <span class="soft">de ${eur(set.liquid)}, con los saldos de ${mName(D.N, false)}</span></p>
+          <p class="small soft">Da para ${N1.format(D.liquid / (D.gas12 / D.k))} meses de gasto.${off ? ` Es la suma de tus bancos, que no coincide con «Cuentas» (${eur(D.H.assets.Cuentas)}).` : ''}${D.noLiq ? ` No cuenta ${esc(set.noLiquid.filter(n => D.N.accts[n]).join(', '))} (${eur(D.noLiq)}).` : ''}</p></section>
         <section class="card"><h2>Últimos 12 meses, hasta ${mName(L, false)}</h2><dl class="stats">
           ${stat('Ahorro al mes', eur(D.aho12 / D.k))}${stat('Tasa de ahorro', pct(D.aho12 / D.ing12))}
           ${stat('Gasto al mes', eur(D.gas12 / D.k))}${stat('Rentabilidad', spct(D.r12), sgn(D.rent12))}</dl></section>
@@ -191,12 +192,12 @@
   }
 
   function hero() {
-    const svg = $('#curve'), S = set.heroRange === 'all' ? D.S2 : D.S2.slice(-set.heroRange), n = S.length, W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
+    const svg = $('#curve'), S = set.heroRange === 'all' ? D.S3 : D.S3.slice(-set.heroRange), n = S.length, W = svg.clientWidth, H = svg.clientHeight; if (!W) return;
     const lo = Math.min(...S.map(s => s.pat)), hi = Math.max(...S.map(s => s.pat)), X = i => n < 2 ? W : i / (n - 1) * W, Y = v => H - 34 - (v - lo) / (hi - lo || 1) * (H - 58);
     const P = S.map((s, i) => `${X(i).toFixed(1)} ${Y(s.pat).toFixed(1)}`), pts = P.join('L'), np = S.filter(s => s.prov).length, c = n - np;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     svg.innerHTML = `<path class="f" d="M0 ${H}L${pts}L${W} ${H}Z"/><path class="l" d="M${P.slice(0, c).join('L')}"/>${np && c ? `<path class="l p" d="M${P.slice(c - 1).join('L')}"/>` : ''}<g id="cur" hidden><path class="v"/><circle class="d" r="7"/></g>`;
-    const cur = $('#cur'), L = D.H, y0 = (D.S2.filter(s => s.y < L.y).at(-1) || D.years.find(a => a.y === L.y - 1) || {}).pat, pill = (v, t) => `<span class="pill ${Math.round(v) < 0 ? 'down' : Math.round(v) ? '' : 'flat'}">${sgn(v)} ${t}</span>`;
+    const cur = $('#cur'), L = D.N, y0 = (D.S3.filter(s => s.y < L.y).at(-1) || D.years.find(a => a.y === L.y - 1) || {}).pat, pill = (v, t) => `<span class="pill ${Math.round(v) < 0 ? 'down' : Math.round(v) ? '' : 'flat'}">${sgn(v)} ${t}</span>`;
     const show = i => {
       const s = i === null ? L : S[i], p = i === null ? null : S[0];
       $('#h-date').textContent = cap(mName(s)) + (s.prov ? ', provisional' : ''); $('#h-val').textContent = eur(s.pat);
@@ -472,7 +473,7 @@
       <h3>Aspecto</h3><div style="margin-top:8px">${seg('theme', [['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']])}</div>
       <h3>Bloqueo</h3>${lockSettings()}
       <h3>Colchón de liquidez</h3><div class="set"><span>Objetivo</span><span class="in" style="margin:0">${money('liquid', set.liquid, 500, 'aria-label="Objetivo de liquidez"')}€</span></div>
-      ${Object.keys(D.H.accts).map(k => `<label class="check"><span>${esc(k)} cuenta como liquidez</span><input type="checkbox" data-liq="${esc(k)}" ${set.noLiquid.includes(k) ? '' : 'checked'}></label>`).join('')}
+      ${Object.keys(D.N.accts).map(k => `<label class="check"><span>${esc(k)} cuenta como liquidez</span><input type="checkbox" data-liq="${esc(k)}" ${set.noLiquid.includes(k) ? '' : 'checked'}></label>`).join('')}
       <h3>Tipo de cada activo</h3><p class="small soft">Se deduce del nombre de la fila. Cámbialo si alguno no es correcto. En «Saldo en bróker», que junta efectivo y opciones, los bonos y letras de tu detalle se cuentan aparte, como renta fija.</p>
       ${labels.map(k => `<div class="set"><span>${esc(k)}</span><select class="sel" data-map="${esc(k)}" aria-label="Tipo de ${esc(k)}">${C.CLASES.map(c => `<option value="${c}" ${C.classOf(k, set.map) === c ? 'selected' : ''}>${NOMBRE[c]}</option>`).join('')}</select></div>`).join('')}
       ${canSave ? `<h3>Copia de tus ajustes</h3><p class="small soft">Guarda en un archivo tu objetivo, tus supuestos y los tipos de activo, no tus saldos. Va sin cifrar. Para recuperarlos, elige ese archivo con el botón de actualizar.</p><div class="acts"><button class="btn line" data-act="backup">Guardar copia</button></div>` : ''}
@@ -553,7 +554,7 @@
     try {
       m.loadedAt = Date.now(); model = m; $('#error').hidden = true;
       const ok = await persist(); if (!model) return false; if (sheet.open) sheet.close(); render(true);
-      toast(ok ? `Listo: datos hasta ${mName(D.H)}` : 'Listo. Este navegador no deja guardarlos: tendrás que elegir el Excel cada vez.'); return true;
+      toast(ok ? `Listo: datos hasta ${mName(D.N)}` : 'Listo. Este navegador no deja guardarlos: tendrás que elegir el Excel cada vez.'); return true;
     } catch (e) { console.error(e); fail(e.message); return false; }
   }
 

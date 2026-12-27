@@ -1,4 +1,4 @@
-# Visor Patrimonial 4.7
+# Visor Patrimonial 4.8
 
 App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Performance. Muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: los archivos se leen en el navegador y los datos se guardan solo en ese dispositivo.
 
@@ -22,7 +22,7 @@ App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Perfo
 - Los bloques `Resumen`, `Ingresos`, `Gastos` y `Patrimonio`, en ese orden. Ingresos y Gastos acaban en `Total`; Patrimonio, en `Total invertido`.
 - Cada fila entre `Patrimonio` y `Total invertido` es un activo. Si añades uno, aparece solo. Su tipo se deduce del nombre: `(RV)`, `(RF)`, `Oro`, `Cuentas`… Si no se reconoce, la app avisa y se elige en Ajustes.
 - Debajo pueden ir las notas de cada mes, el detalle por banco y el bloque `Presupuesto`.
-- El mes en curso mezcla datos de ese mes y del anterior, así que solo aparece en una tarjeta orientativa de Inicio. No genera avisos.
+- El mes en curso mezcla datos de ese mes y del anterior, así que solo aparece en Inicio, como provisional y si ya tiene todos los saldos. Las demás pantallas llegan al último mes cerrado. No genera avisos.
 - Un mes cuenta como cerrado cuando ha terminado (o es su último día) y tiene anotada `Rentab inv`. Un 0 cuenta como sin anotar. Si ha terminado y falta ese dato, sus saldos se muestran como provisionales y no entran en las rentabilidades.
 - La fila del bróker, por ejemplo `IB (RF)`, cuenta como efectivo. Sus bonos y letras cuentan como renta fija si el detalle de debajo tiene filas como `Bonos IB` o `Letras IB`.
 
