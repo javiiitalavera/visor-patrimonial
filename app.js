@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.4 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.4.1 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -386,17 +386,16 @@
     const mx = Math.max(...cats.map(c => Math.max(c[1], c[2])), 1), R = ranged(), pg = C.sum(cats.map(c => c[2])), free = D.aho12 / (D.gas12 / D.k);
     const incs = Object.entries(y.ingCat).filter(c => c[1]).sort((a, b) => b[1] - a[1]);
     return plainHero('Ingresos y gastos', closedTo(), stat('Ingresos al mes', eur(D.ing12 / D.k), 'media de 12 meses') + stat('Gastos al mes', eur(D.gas12 / D.k), 'media de 12 meses') + stat('Tasa de ahorro', pct(D.aho12 / D.ing12), 'últimos 12 meses') + stat('Meses ahorrados', minus(N1.format(free)), 'de gasto, en 12 meses')) +
-      `<div class="wrap grid">
-      <section class="card"><h2>En qué se va el dinero</h2>
+      `<div class="wrap grid spend">
+      <section class="card sp-a"><h2>En qué se va el dinero</h2>
         <div class="seg" style="margin-top:12px" role="group">${ys.slice(-4).map(a => `<button data-year="${a.y}" aria-pressed="${a.y === y.y}">${a.y}</button>`).join('')}</div>
         <p><b>${eur(y.gas)}</b>${prev ? ` <span class="soft">frente a ${eur(pg)} ${y.n < 12 ? y.n === 1 ? `en enero de ${y.y - 1}` : `de enero a ${MES[y.n - 1]} de ${y.y - 1}` : 'en ' + (y.y - 1)}</span>` : ''}</p>
         <ul class="rows">${cats.map(([k, v, p]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b><small>${pct(v / y.gas, 0)} del gasto</small><small>${prev ? sgn(v - p) + ' que en ' + (y.y - 1) : ''}</small><span class="track"><i style="width:${Math.max(0, v) / mx * 100}%"></i>${prev ? `<u style="left:${Math.max(0, p) / mx * 100}%"></u>` : ''}</span></div></li>`).join('')}</ul>
         ${prev ? `<p class="small soft">La marca es ${y.y - 1}.</p>` : ''}</section>
-      <div style="display:grid;gap:inherit;align-content:start">
-      <section class="card"><h2>Los meses de más gasto, ${y.y}</h2><ul class="rows">${D.S.filter(s => s.y === y.y).sort((a, b) => b.gas - a.gas).slice(0, 4).map(s => `<li><button class="row" data-month="${s.ym}"><span>${cap(mName(s, false))}</span><b>${eur(s.gas)}</b><small style="grid-column:1/-1">${note(s.notes.slice(0, 3).join(', ')) || 'Sin notas'}</small></button></li>`).join('')}</ul></section></div>
+      <section class="card"><h2>Los meses de más gasto, ${y.y}</h2><ul class="rows">${D.S.filter(s => s.y === y.y).sort((a, b) => b.gas - a.gas).slice(0, 4).map(s => `<li><button class="row" data-month="${s.ym}"><span>${cap(mName(s, false))}</span><b>${eur(s.gas)}</b><small style="grid-column:1/-1">${note(s.notes.slice(0, 3).join(', ')) || 'Sin notas'}</small></button></li>`).join('')}</ul></section>
       ${rangeBar()}
       <section class="card wide"><h2>Ingresos y gastos, mes a mes</h2><div class="chart"><canvas id="c-flow" role="img" aria-label="Ingresos y gastos por mes"></canvas></div>${legend([['blue', 'Ingresos'], ['Fijos', 'Gastos']])}</section>
-      <section class="card wide"><h2>De dónde viene, ${y.y}</h2><ul class="rows">${incs.map(([k, v]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b></div></li>`).join('')}</ul></section>
+      <section class="card sp-b"><h2>De dónde viene, ${y.y}</h2><ul class="rows">${incs.map(([k, v]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b></div></li>`).join('')}</ul></section>
       <section class="card wide"><details><summary>Todos los meses</summary><div class="scroll"><table><thead><tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Ahorro</th><th>Rentab.</th><th>Invertido</th><th>Patrimonio</th></tr></thead><tbody>
         ${[...R].reverse().map(s => `<tr data-ym="${s.ym}"><td>${mShort(s.ym)}</td><td>${eur(s.ing)}</td><td>${eur(s.gas)}</td><td class="${tone(s.aho)}">${sgn(s.aho)}</td><td class="${tone(s.rent)}">${sgn(s.rent)}</td><td>${eur(s.inv)}</td><td>${eur(s.pat)}</td></tr>`).join('')}</tbody></table></div></details></section></div>`;
   }
