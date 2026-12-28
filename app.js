@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.3 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.3.2 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -54,7 +54,7 @@
   };
   const pending = () => { const u = D.rev.items.filter(i => !set.seen.includes(i.id)); return { now: u.filter(i => i.ym >= addYm(D.L.ym, -11)), old: u.filter(i => i.ym < addYm(D.L.ym, -11)), seen: D.rev.items.filter(i => set.seen.includes(i.id)) }; };
   function derive() {
-    const { closed, open, cur } = C.split({ months: blend(model.months) });
+    const { closed, open, cur } = C.split({ saved: model.saved, months: blend(model.months) });
     if (!closed.length) return null;
     const S = C.series(closed, model, set.map), L = S.at(-1), l12 = S.slice(-12), k = l12.length;
     const gas12 = C.sum(l12.map(s => s.gas)), aho12 = C.sum(l12.map(s => s.aho)), ing12 = C.sum(l12.map(s => s.ing));
@@ -89,13 +89,14 @@
   /** Mientras un mes no está cerrado, las filas que salen de Portfolio Performance usan sus valores, no los del Excel. Al anotar
    *  «Rentab inv» manda otra vez el Excel. Si el mes en curso aún no tiene saldos, los demás siguen como el mes anterior. */
   function blend(M) {
-    const p0 = C.split({ months: M }).closed.at(-1), hoy = ymToday(); if (!pp || !p0) return M;
+    const p0 = C.split({ saved: model.saved, months: M }).closed.at(-1), hoy = ymToday(); if (!pp || !p0) return M;
     deriveX(); const out = [...M]; let prev = p0;
     for (let ym = addYm(p0.ym, 1); ym <= hoy; ym = addYm(ym, 1)) {
       const i = out.findIndex(m => m.ym === ym); if (i < 0) break; const m = out[i], q = ppRows(ym, Object.keys(prev.assets)), now = ym === hoy;
       if (!q || (!now && !C.hasData(m))) { prev = m; continue; }
       const put = (m, o) => { const n = { ...m, assets: { ...m.assets } }; for (const k in o) { const d = o[k] - (n.assets[k] || 0); n.assets[k] = o[k]; n.pat += d; n.sum += d; if (!['Cash', 'Fijos'].includes(C.classOf(k, set.map))) n.inv += d; } return n; };
-      let n = put(m, q.rows); n.live = true;
+      let n = put(m, q.rows); n.live = true; n.rent = null; // la fórmula del Excel se calculó con sus saldos, no con estos
+     
       if (now && !full(n, prev)) {
         const kept = Object.keys(prev.assets).filter(k => prev.assets[k] && !n.assets[k]), o = {}; kept.forEach(k => { o[k] = prev.assets[k]; });
         // Lo comprado este mes ya ha salido de donde estaba el dinero: del bróker, las acciones; de las cuentas, lo demás.
@@ -177,7 +178,7 @@
   const bare = t => t.replace(/\s*[€%]$/, ''); // en tablas estrechas, sin el símbolo
   const stat = (t, v, s = '') => `<div><dt>${t}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`;
   /** La fecha de los datos va siempre en el mismo sitio: la primera línea de la cabecera. */
-  const asOf = () => cap(mName(D.N)) + (D.N.prov ? ', provisional' : ''), closedTo = () => `Meses cerrados, hasta ${mName(D.L)}`;
+  const asOf = () => cap(mName(D.N)), closedTo = () => `Hasta ${mName(D.L)}`;
   const plainHero = (t, date, stats) => `<header class="hero plain"><div class="wrap">${bar(t)}<p class="date">${date}</p><dl class="stats">${stats}</dl></div></header>`;
 
   /* ── Inicio ── */
@@ -188,19 +189,16 @@
     const neg = Math.max(0, ...parts.map(p => -p[1]), -(L.delta || 0)), pos = Math.max(0, ...parts.map(p => p[1]), L.delta || 0), T = neg + pos || 1, z = neg / T * 100;
     const mv = (t, v, c, tot) => `<span class="${tot ? 'tot' : ''}">${t}</span><span class="ax" style="--z:${z}%"><i style="background:var(--${c});left:${v < 0 ? z + v / T * 100 : z}%;width:${Math.abs(v) / T * 100}%"></i></span><b class="${tot ? 'tot' : ''}">${sgn(v)}</b>`;
     const g = Math.min(1, D.fin / D.goal), t = simulate().median, when = t < 0 ? null : addMonths(D.N, t);
-    const liq = set.liquid ? D.liquid / set.liquid : 1, o = open[0], gain = (m, p) => C.noted(m) ? m.rent : full(m, p) ? m.inv - p.inv - m.flow : null, est = o && gain(o, L), prev = open.at(-1) || L, curG = cur && gain(cur, prev);
+    const liq = set.liquid ? D.liquid / set.liquid : 1, now = cur || open.at(-1) || (D.S.length > 1 ? L : null), gain = (m, p) => C.noted(m) ? m.rent : full(m, p) ? m.inv - p.inv - m.flow : null, prev = now === L ? D.S.at(-2) : open.filter(m => m !== now).at(-1) || L, curG = now && gain(now, prev);
     return `<header class="hero"><div class="wrap">${bar('Mi patrimonio')}
         <p class="date" id="h-date"></p><p class="big" id="h-val"></p><div class="pills" id="h-pills"></div></div>
         <svg class="curve" id="curve" role="img" aria-label="Evolución del patrimonio. Desliza para ver cada mes."></svg>
         <div class="wrap">${seg('heroRange', [['12', '1 año'], ['36', '3 años'], ['60', '5 años'], ['all', 'Todo']])}</div></header>
       <div class="wrap grid">
         ${stop.length ? `<button class="notice wide" data-act="review"><span>${esc(stop.length === 1 ? stop[0] : `Hay ${stop.length} problemas al leer tu Excel que afectan a las cifras`)}</span>${icons.next}</button>` : ''}
-        ${o ? `<section class="card wide"><div class="head"><h2>${cap(mName(o, false))}, sin cerrar</h2></div>
-          <dl class="stats">${stat('Ahorro', sgn(o.aho))}${est === null ? stat('Rentabilidad', '—', 'faltan saldos') : stat('Rentabilidad', sgn(est))}</dl>
-          ${D.S3.some(s => s.ym === o.ym) ? `<button class="link" data-month="${o.ym}">Ver el mes completo</button>` : ''}</section>` : ''}
-        ${cur ? `<section class="card wide"><h2>${cap(mName(cur, false))}, en curso</h2>
-          <dl class="stats">${stat('Inversiones', curG === null ? '—' : sgn(curG), curG === null ? 'faltan saldos' : spct(curG / (prev.inv + cur.flow / 2)))}${stat('Gastado', eur(cur.gas))}</dl>
-          ${D.N.now ? `<button class="link" data-month="${cur.ym}">Ver el mes completo</button>` : ''}</section>` : ''}
+        ${now ? `<section class="card wide"><h2>${cap(mName(now, false))}</h2>
+          <dl class="stats">${stat('Inversiones', curG === null ? '—' : sgn(curG), curG === null ? 'faltan saldos' : spct(curG / (prev.inv + now.flow / 2)))}${stat('Gastado', eur(now.gas))}</dl>
+          ${D.S3.some(s => s.ym === now.ym) ? `<button class="link" data-month="${now.ym}">Ver el mes completo</button>` : ''}</section>` : ''}
         <section class="card"><div class="head"><h2>Objetivo de ${eur(D.goal)}</h2><b>${pct(g, 0)}</b></div>
           <div class="track"><i style="width:${g * 100}%"></i></div>
           <p>${t === 0 ? 'Ya has llegado.' : when ? `A este ritmo, hacia <b>${when.y}</b>.` : 'Más de 20 años a este ritmo.'}</p>
@@ -241,7 +239,7 @@
     const cur = $('#cur'), L = D.N, y0 = (D.S3.filter(s => s.y < L.y).at(-1) || D.years.find(a => a.y === L.y - 1) || {}).pat, pill = (v, t) => `<span class="pill ${Math.round(v) < 0 ? 'down' : Math.round(v) ? '' : 'flat'}">${sgn(v)} ${t}</span>`;
     const show = i => {
       const s = i === null ? L : S[i], p = i === null ? null : S[0];
-      $('#h-date').textContent = cap(mName(s)) + (s.prov ? ', provisional' : ''); $('#h-val').textContent = eur(s.pat);
+      $('#h-date').textContent = cap(mName(s)); $('#h-val').textContent = eur(s.pat);
       $('#h-pills').innerHTML = (s.delta === null ? '' : pill(s.delta, 'en el mes')) + (p ? (i ? pill(s.pat - p.pat, 'desde ' + mShort(p.ym)) : '') : y0 ? pill(L.pat - y0, 'en ' + L.y) : '');
       if (i === null) cur.setAttribute('hidden', ''); else { cur.removeAttribute('hidden'); $('.v', cur).setAttribute('d', `M${X(i)} 0V${H}`); $('.d', cur).setAttribute('cx', Math.min(W - 9, Math.max(9, X(i)))); $('.d', cur).setAttribute('cy', Y(s.pat)); }
     };
@@ -418,7 +416,7 @@
     const S = D.SR, n = S.length - 1 + D.part, t = C.twr(S), an = C.annualize(t, n), t0 = C.irr(S), tir = t0 === null ? null : Math.pow(1 + t0, S.length / n) - 1, y = D.yearsR.at(-1), rent12 = C.sum(S.slice(-12).map(s => s.rent)), last = S.at(-1), dd = S.reduce((a, b) => b.dd < a.dd ? b : a), ys = D.yearsR.filter(a => a.r !== null).reverse();
     const mx = .08, heat = r => { const a = Math.min(1, Math.abs(r) / mx), c = r >= 0 ? '--blue' : '--Fijos'; return `background:color-mix(in srgb,var(${c}) ${Math.round(8 + a * 80)}%,var(--card));color:${ink(c, .08 + a * .8)}`; };
     const cov = rent12 / D.gas12;
-    return plainHero('Rentabilidad', last.ym > D.L.ym ? `${cap(mName(last))}, provisional` : closedTo(), stat('Rentabilidad anual', spct(an), `media desde ${S[0].y}`) + stat('TIR anual', tir === null ? '—' : spct(tir), 'con aportaciones') + stat(`En ${y.y}`, spct(y.r), sgn(y.rent)) + stat('Mayor caída', pct(dd.dd), mShort(dd.ym))) +
+    return plainHero('Rentabilidad', `Hasta ${mName(last)}`, stat('Rentabilidad anual', spct(an), `media desde ${S[0].y}`) + stat('TIR anual', tir === null ? '—' : spct(tir), 'con aportaciones') + stat(`En ${y.y}`, spct(y.r), sgn(y.rent)) + stat('Mayor caída', pct(dd.dd), mShort(dd.ym))) +
       `<div class="wrap grid">
       ${rangeBar()}
       ${perfCard()}
@@ -471,7 +469,7 @@
   function openMonth(ym) {
     const S = D.S3, i = S.findIndex(s => s.ym === ym), s = S[i]; if (!s) return;
     const list = o => `<ul class="rows">${Object.entries(o).filter(e => e[1]).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b></div></li>`).join('') || '<li><div class="row soft">Nada este mes</div></li>'}</ul>`;
-    openSheet(cap(mName(s)) + (s.prov ? ', provisional' : ''), `<dl class="stats">${stat('Patrimonio', eur(s.pat), s.delta === null ? '' : sgn(s.delta) + ' en el mes')}${stat('Rentabilidad', spct(s.r), sgn(s.rent))}${stat('Ahorro', sgn(s.aho), s.ing ? pct(s.aho / s.ing, 0) + ' de lo ingresado' : '')}${stat('Aportado a inversión', sgn(s.flow))}</dl>
+    openSheet(cap(mName(s)), `<dl class="stats">${stat('Patrimonio', eur(s.pat), s.delta === null ? '' : sgn(s.delta) + ' en el mes')}${stat('Rentabilidad', spct(s.r), sgn(s.rent))}${stat('Ahorro', sgn(s.aho), s.ing ? pct(s.aho / s.ing, 0) + ' de lo ingresado' : '')}${stat('Aportado a inversión', sgn(s.flow))}</dl>
       ${s.notes.length ? `<h3>Lo que apuntaste</h3><div class="chips">${s.notes.map(n => `<span>${note(n)}</span>`).join('')}</div>` : ''}
       <h3>Gastos, ${eur(s.gas)}</h3>${list(s.gasCat)}<h3>Ingresos, ${eur(s.ing)}</h3>${list(s.ingCat)}<h3>Patrimonio</h3>${list(s.assets)}
       <div class="acts">${i ? `<button class="btn line" data-month="${S[i - 1].ym}">${cap(mName(S[i - 1], false))}</button>` : ''}${S[i + 1] ? `<button class="btn line" data-month="${S[i + 1].ym}">${cap(mName(S[i + 1], false))}</button>` : ''}</div>`);
@@ -524,7 +522,7 @@
   }
   function render(top) {
     killCharts(); if (!model) return; D = derive();
-    if (!D) return fail('He leído el archivo, pero no hay ningún mes cerrado con datos.');
+    if (!D) return fail('He leído el archivo, pero no hay ningún mes completo con datos.');
     if (!set.goal) { set.goal = D.goal; save(); } // se fija una vez: si no, cambiaría con cada gasto extraordinario
     document.documentElement.classList.remove('unready');
     const [html, after] = VIEWS[set.tab] || VIEWS.inicio, y = scrollY;
@@ -573,7 +571,7 @@
     try {
       if (!window.XLSX) await script('xlsx.full.min.js');
       const m = window.VisorParser.parseWorkbook(window.XLSX, bytes);
-      if (!C.split(m).closed.length) throw new Error('He leído el archivo, pero no hay ningún mes cerrado con datos.');
+      if (!C.split(m).closed.length) throw new Error('He leído el archivo, pero no hay ningún mes completo con datos.');
       if (K.on && !K.isOpen) return false; // se bloqueó mientras leía
       m.fileName = file.name; const bad = C.check(m).filter(i => i.stop); if (bad.length) { held = { m, port }; askExcel(bad); return false; }
       return await useExcel(m, quiet);
@@ -692,7 +690,7 @@
     const here = () => set.sync && set.sync.key === id && (!K.on || K.isOpen), news = []; let why = '', asked = false;
     for (const k of ['excel', 'pp']) {
       if (k === 'pp' && !model) break;
-      let r; try { r = await Y.pull(k, id, skip[k] || set.sync[k]); } catch (e) { if (!(k === 'pp' && e.message === 'vacio')) why = WHY[e.message] || WHY.red; if (!here()) break; continue; }
+      let r; try { r = await Y.pull(k, id, skip[k] || (k === 'excel' && model && !(model.r >= 47) ? null : set.sync[k])); } catch (e) { if (!(k === 'pp' && e.message === 'vacio')) why = WHY[e.message] || WHY.red; if (!here()) break; continue; }
       if (!here()) break; if (!r) continue;
       const f = { name: r.name }, kind = PP.detect(r.bytes); let ok = false;
       if (k === 'excel') ok = await loadExcel(f, r.bytes, null, true);

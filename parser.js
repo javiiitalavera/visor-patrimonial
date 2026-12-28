@@ -157,7 +157,9 @@
     });
     const res = wb.SheetNames.find(n => norm(n) === 'resumen');
     if (!months.length) throw new Error('He abierto el archivo, pero no reconozco la estructura de ninguna hoja de año.');
-    return { v: 4, r: 46, noRent, others: wb.SheetNames.filter(n => !years.includes(n)), months, budgets, annual: res ? parseResumen(toAoa(res)) : [], warnings };
+    // Cuándo se guardó el Excel: dice si un mes ya terminado se ha actualizado de verdad, porque «Rentab inv» puede ser una fórmula.
+    const d = wb.Props && wb.Props.ModifiedDate ? new Date(wb.Props.ModifiedDate) : null, two = n => String(n).padStart(2, '0'), saved = d && !isNaN(d) ? `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}` : null;
+    return { v: 4, r: 47, saved, noRent, others: wb.SheetNames.filter(n => !years.includes(n)), months, budgets, annual: res ? parseResumen(toAoa(res)) : [], warnings };
   }
 
   root.VisorParser = { parseWorkbook, autoClass, sure, norm, num };

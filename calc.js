@@ -13,9 +13,9 @@
   /** Un 0 exacto con dinero invertido es una celda sin rellenar, como la que trae la hoja de un año nuevo. */
   const noted = m => m.rent !== null && !(m.rent === 0 && m.inv > 0);
 
-  /** Mes cerrado = ya ha terminado, tiene datos y tiene rentabilidad anotada. */
+  /** Mes cerrado = ya ha terminado, tiene datos y rentabilidad, y el Excel se guardó en su último día o después. */
   function split(model, today = new Date()) {
-    const lim = ymNow(today), withData = model.months.filter(m => hasData(m) || m.live);
+    const s = model.saved ? new Date(model.saved + 'T12:00:00') : today, lim = ymNow(s < today ? s : today), withData = model.months.filter(m => hasData(m) || m.live);
     let last = -1;
     withData.forEach((m, i) => { if (m.y * 100 + m.m < lim && noted(m)) last = i; });
     // open: meses terminados sin cerrar. cur: el que está en curso, que mezcla datos de este mes y del anterior.
