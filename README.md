@@ -1,4 +1,4 @@
-# Visor Patrimonial 5.3.2
+# Visor Patrimonial 5.4
 
 App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Performance. Muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: los archivos se leen en el navegador y los datos se guardan solo en ese dispositivo.
 
