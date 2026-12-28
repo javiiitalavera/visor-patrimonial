@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.2.1 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.3 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -66,8 +66,11 @@
     // Dos reglas para toda la app. Lo que TIENES (saldos) es de N: lo último que hay, incluido el mes en curso si tiene todos los saldos.
     // Lo que GANAS y GASTAS (medias, rentabilidades, gastos) es de meses cerrados y acaba en L.
     const H = S2.at(-1), N = cur && full(cur, H) ? prov(cur, H, { now: true }) : H, S3 = N === H ? S2 : [...S2, N], acc = Object.entries(N.accts), inv = C.invested(N.b), cash = N.b.Cash, fin = inv + cash, noLiq = C.sum(acc.filter(([n]) => set.noLiquid.includes(n)).map(([, v]) => v)), items = C.review(model, closed, open, set.map);
+    // Rentabilidad: hasta hoy si los saldos sin cerrar vienen de Portfolio Performance; si no, hasta el último mes cerrado.
+    const live = []; for (const m of S3.slice(S.length)) { if (!m.live) break; live.push(m); }
+    const SR = live.length ? C.series([...closed, ...live], model, set.map) : S, now = new Date(), part = SR.at(-1).ym === ymToday() ? now.getDate() / new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() : 1;
     items.items.forEach(i => { i.id = [i.ym, i.t, Math.round(i.d.a[1]), Math.round(i.d.b[1])].join('|'); });
-    return { issues: C.check(model), S, L, S2, H, S3, N, goal12, goal36, open, cur, l12, k, gas12, aho12, ing12, inv, cash, fin, goal, monthly, real, vol: C.vol(S), years: C.byYear(S, model), liquid: (acc.length ? C.sum(acc.map(a => a[1])) : N.assets.Cuentas || 0) - noLiq, noLiq,
+    return { SR, part, yearsR: C.byYear(SR, model), issues: C.check(model), S, L, S2, H, S3, N, goal12, goal36, open, cur, l12, k, gas12, aho12, ing12, inv, cash, fin, goal, monthly, real, vol: C.vol(S), years: C.byYear(S, model), liquid: (acc.length ? C.sum(acc.map(a => a[1])) : N.assets.Cuentas || 0) - noLiq, noLiq,
       rent12: C.sum(l12.map(s => s.rent)), r12: C.twr(l12), rev: items };
   }
 
@@ -142,8 +145,8 @@
   const lineDs = (label, data, color, x = {}) => ({ label, data, borderColor: css(color), backgroundColor: css(color), borderWidth: 2.2, pointRadius: 0, pointHoverRadius: 5, tension: .15, ...x });
   const legend = a => `<div class="legend">${a.map(([c, t]) => `<span><i style="background:var(--${c})"></i>${esc(t)}</span>`).join('')}</div>`;
 
-  /** En Cartera los gráficos son de saldos y llegan al mes en curso; en el resto, a los meses cerrados. */
-  const months = () => set.tab === 'cartera' ? D.S3 : D.S;
+  /** En Cartera y Rentabilidad los gráficos llegan al mes en curso; en el resto, a los meses cerrados. */
+  const months = () => set.tab === 'cartera' ? D.S3 : set.tab === 'rentab' ? D.SR : D.S;
   function ranged() {
     const S = months(); if (set.range === 'all') return S;
     if (set.range === 'custom') {
@@ -207,16 +210,16 @@
           <div class="track"><i style="width:${Math.max(0, Math.min(1, liq)) * 100}%"></i></div>
           <p><b>${eur(D.liquid)}</b> <span class="soft">de ${eur(set.liquid)}</span></p>
           <p class="small soft">${N1.format(D.liquid / (D.gas12 / D.k))} meses de gasto${D.noLiq ? `, sin ${esc(set.noLiquid.filter(n => D.N.accts[n]).join(', '))}` : ''}.</p></section>
+        <section class="card wide"><h2>Año a año</h2><div class="scroll"><table class="years"><thead><tr><th>Año</th><th>Total</th><th>Cambio</th><th>Ahorro</th><th>Rentab.</th><th>%</th></tr></thead><tbody>
+          ${[...D.yearsR].reverse().map(a => `<tr><td>${a.y}</td><td>${bare(eur(a.pat))}</td><td class="${tone(a.delta || 0)}">${a.delta === null ? '—' : bare(sgn(a.delta))}</td><td>${bare(eur((D.years.find(y => y.y === a.y) || {}).aho))}</td><td class="${tone(a.rent || 0)}">${a.rent === null ? '—' : bare(sgn(a.rent))}</td><td>${a.r === null ? '—' : bare(spct(a.r))}</td></tr>`).join('')}</tbody></table></div></section>
         <h2 class="part wide">${closedTo()}</h2>
         <section class="card"><h2>Qué movió tu patrimonio en ${mName(L, false)}</h2>
           <div class="move">${parts.map(p => mv(...p)).join('')}${mv('Total', L.delta || 0, 'ink', true)}</div>
           <button class="link" data-month="${L.ym}">Ver el mes completo</button></section>
         <section class="card"><h2>Últimos 12 meses</h2><dl class="stats">
           ${stat('Ahorro al mes', eur(D.aho12 / D.k))}${stat('Tasa de ahorro', pct(D.aho12 / D.ing12))}
-          ${stat('Gasto al mes', eur(D.gas12 / D.k))}${stat('Rentabilidad', spct(D.r12), sgn(D.rent12))}</dl></section>
+          ${stat('Ingresos al mes', eur(D.ing12 / D.k))}${stat('Gastos al mes', eur(D.gas12 / D.k))}</dl></section>
         ${budgetCard()}
-        <section class="card wide"><h2>Año a año</h2><div class="scroll"><table class="years"><thead><tr><th>Año</th><th>Total</th><th>Cambio</th><th>Ahorro</th><th>Rentab.</th><th>%</th></tr></thead><tbody>
-          ${[...D.years].reverse().map(a => `<tr><td>${a.y}</td><td>${bare(eur(a.pat))}</td><td class="${tone(a.delta || 0)}">${a.delta === null ? '—' : bare(sgn(a.delta))}</td><td>${bare(eur(a.aho))}</td><td class="${tone(a.rent || 0)}">${a.rent === null ? '—' : bare(sgn(a.rent))}</td><td>${a.r === null ? '—' : bare(spct(a.r))}</td></tr>`).join('')}</tbody></table></div></section>
       </div>`;
   }
   const addYm = (ym, n) => { const a = addMonths({ y: +ym.slice(0, 4), m: +ym.slice(5) }, n); return `${a.y}-${String(a.m).padStart(2, '0')}`; };
@@ -358,18 +361,19 @@
   function perfChart() {
     deriveX(); const R = ranged(), b = anBench(), e = v => v === null ? '—' : N0.format(v) + '\u00a0€', lastX = R.at(-1).ym;
     let B = pp ? X.B || (X.B = AN.build(pp)) : null; const gm = B ? B.grid.map(g => g.slice(0, 7)) : [], before = B && lastX <= gm[0]; if (before) B = null;
-    // El eje va desde el cierre anterior al periodo (o desde que hay datos de Portfolio Performance) hasta el último mes cerrado, también para las carteras: así se comparan en las mismas fechas.
+    // El eje va desde el cierre anterior al periodo (o desde que hay datos de Portfolio Performance) hasta el último mes de Rentabilidad, también para las carteras: así se comparan en las mismas fechas.
     const from0 = addYm(R[0].ym, -1), base = B && gm[0] > from0 ? gm[0] : from0, end = lastX, ms = [base]; while (ms.at(-1) < end) ms.push(addYm(ms.at(-1), 1));
     // Cada línea parte de 100 € en su primer mes con datos.
     const line = f => { const w = ms.slice(1).map(f), a = w.findIndex(x => x !== null); if (a < 0) return null; let z = w.length; while (w[z - 1] === null) z--; let v = 100; return { d: [...Array(a).fill(null), 100, ...w.slice(a, z).map(x => v *= 1 + (x || 0)), ...Array(w.length - z).fill(null)], from: a, to: z, ret: v / 100 - 1 }; };
-    const byYm = new Map(D.S.map(s => [s.ym, s.r])), all = line(m => byYm.get(m) ?? null), at = r => m => { const k = gm.indexOf(m); return k < 1 ? null : r[k]; }, cols = ['blue', 'RF', 'Oro', 'Cash'];
+    const byYm = new Map(D.SR.map(s => [s.ym, s.r])), all = line(m => byYm.get(m) ?? null), at = r => m => { const k = gm.indexOf(m); return k < 1 ? null : r[k]; }, cols = ['blue', 'RF', 'Oro', 'Cash'];
     let P = [], est = false;
     if (B) {
       X.S = X.S || pp.ports.map((n, f) => ({ n, s: AN.series(B, x => x === String(f)) })); const z = gm.indexOf(end) < 0 ? B.M : gm.indexOf(end), a = Math.max(1, gm.indexOf(ms[1]));
       P = X.S.filter(p => p.s.V[z] > 1).sort((p, q) => q.s.V[z] - p.s.V[z]).map(p => ({ n: p.n, l: line(at(p.s.r)) })).filter(p => p.l && p.l.to - p.l.from > 1).slice(0, 4);
       est = X.S.some(p => p.s.V.slice(a, z + 1).some((v, i) => v > 1 && p.s.E[a + i] / v > .1));
     }
-    const refs = b === 'nada' ? [] : b === 'fijo' ? [.06, .07, .08].map((q, i) => ({ n: Math.round(q * 100) + ' % anual', dash: [[2, 3], [5, 4], [9, 5]][i], l: { d: ms.map((_, k) => 100 * Math.pow(1 + q, k / 12)), from: 0, to: ms.length - 1, ret: Math.pow(1 + q, (ms.length - 1) / 12) - 1 } })) : B ? [{ n: nick(b), dash: [5, 4], l: line(at(AN.benchReturns(B, b.i))) }].filter(x => x.l) : [];
+    const yr = k => (k === ms.length - 1 ? k - 1 + D.part : k) / 12;
+    const refs = b === 'nada' ? [] : b === 'fijo' ? [.06, .07, .08].map((q, i) => ({ n: Math.round(q * 100) + ' % anual', dash: [[2, 3], [5, 4], [9, 5]][i], l: { d: ms.map((_, k) => 100 * Math.pow(1 + q, yr(k))), from: 0, to: ms.length - 1, ret: Math.pow(1 + q, yr(ms.length - 1)) - 1 } })) : B ? [{ n: nick(b), dash: [5, 4], l: line(at(AN.benchReturns(B, b.i))) }].filter(x => x.l) : [];
     chart('c-ports', 'line', ms.map(mShort), [...P.map((p, i) => lineDs(p.n, p.l.d, '--' + cols[i])), ...refs.map(x => lineDs(x.n, x.l.d, '--soft', { borderDash: x.dash, borderWidth: 1.7 })), ...(all ? [lineDs('Toda tu cartera', all.d, '--ink', { borderWidth: 3 })] : [])], { zero: false, fmt: e, ax: e });
     const tag = (n, l) => { const t = [l.from ? 'desde ' + mShort(ms[l.from]) : '', l.to < ms.length - 1 ? 'hasta ' + mShort(ms[l.to]) : ''].filter(Boolean).join(' '); return `${n}: ${spct(l.ret)}${t ? ` (${t})` : ''}`; };
     const says = [before ? 'Sin datos de Portfolio Performance en estas fechas.' : B && base > from0 ? `Desde ${mShort(base)}.` : '', est ? 'Algunos precios antiguos son estimados.' : ''].filter(Boolean).join(' ');
@@ -411,16 +415,16 @@
     const L = lum(A.map((x, i) => x * k + B[i] * (1 - k))); return (L + .05) / .061 >= 4.6 ? '#0D1B33' : 1.05 / (L + .05) > (L + .05) / .05 ? '#fff' : '#000';
   }
   function rentab() {
-    const S = D.S, t = C.twr(S), an = C.annualize(t, S.length), tir = C.irr(S), y = D.years.at(-1), dd = S.reduce((a, b) => b.dd < a.dd ? b : a), ys = D.years.filter(a => a.r !== null).reverse();
+    const S = D.SR, n = S.length - 1 + D.part, t = C.twr(S), an = C.annualize(t, n), t0 = C.irr(S), tir = t0 === null ? null : Math.pow(1 + t0, S.length / n) - 1, y = D.yearsR.at(-1), rent12 = C.sum(S.slice(-12).map(s => s.rent)), last = S.at(-1), dd = S.reduce((a, b) => b.dd < a.dd ? b : a), ys = D.yearsR.filter(a => a.r !== null).reverse();
     const mx = .08, heat = r => { const a = Math.min(1, Math.abs(r) / mx), c = r >= 0 ? '--blue' : '--Fijos'; return `background:color-mix(in srgb,var(${c}) ${Math.round(8 + a * 80)}%,var(--card));color:${ink(c, .08 + a * .8)}`; };
-    const cov = D.rent12 / D.gas12;
-    return plainHero('Rentabilidad', closedTo(), stat('Rentabilidad anual', spct(an), `media desde ${S[0].y}`) + stat('TIR anual', tir === null ? '—' : spct(tir), 'con aportaciones') + stat(`En ${y.y}`, spct(y.r), sgn(y.rent)) + stat('Mayor caída', pct(dd.dd), mShort(dd.ym))) +
+    const cov = rent12 / D.gas12;
+    return plainHero('Rentabilidad', last.ym > D.L.ym ? `${cap(mName(last))}, provisional` : closedTo(), stat('Rentabilidad anual', spct(an), `media desde ${S[0].y}`) + stat('TIR anual', tir === null ? '—' : spct(tir), 'con aportaciones') + stat(`En ${y.y}`, spct(y.r), sgn(y.rent)) + stat('Mayor caída', pct(dd.dd), mShort(dd.ym))) +
       `<div class="wrap grid">
       ${rangeBar()}
       ${perfCard()}
       <section class="card"><h2>Caídas desde máximos</h2><div class="chart"><canvas id="c-dd" role="img" aria-label="Caídas desde máximos"></canvas></div></section>
       <section class="card"><div class="head"><h2>Lo que gana tu cartera frente a lo que gastas</h2><b>${pct(cov, 0)}</b></div><div class="track"><i style="width:${Math.max(0, Math.min(1, cov)) * 100}%"></i></div>
-        <p>${sgn(D.rent12)} frente a ${eur(D.gas12)}, en 12 meses</p></section>
+        <p>${sgn(rent12)} frente a ${eur(D.gas12)}, en 12 meses</p></section>
       <section class="card wide"><h2>Mes a mes</h2>
         <div class="scroll"><table class="heat"><thead><tr><th>Año</th><th>Total</th>${MES.map(m => `<th>${m.slice(0, 3)}</th>`).join('')}</tr></thead><tbody>
         ${ys.map(a => `<tr><td>${a.y}</td><td class="yr">${spct(a.r)}</td>${MES.map((_, i) => { const s = S.find(x => x.y === a.y && x.m === i + 1); return s ? `<td><button data-month="${s.ym}" style="${heat(s.r)}" aria-label="${mName(s)}: ${spct(s.r)}">${minus(N1.format(s.r * 100))}</button></td>` : '<td></td>'; }).join('')}</tr>`).join('')}</tbody></table></div></section></div>`;

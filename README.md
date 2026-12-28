@@ -1,4 +1,4 @@
-# Visor Patrimonial 5.2.1
+# Visor Patrimonial 5.3
 
 App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Performance. Muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: los archivos se leen en el navegador y los datos se guardan solo en ese dispositivo.
 
@@ -22,7 +22,7 @@ App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Perfo
 - Los bloques `Resumen`, `Ingresos`, `Gastos` y `Patrimonio`, en ese orden. Ingresos y Gastos acaban en `Total`; Patrimonio, en `Total invertido`.
 - Cada fila entre `Patrimonio` y `Total invertido` es un activo. Si añades uno, aparece solo. Su tipo se deduce del nombre: `(RV)`, `(RF)`, `Oro`, `Cuentas`… Si no se reconoce, la app avisa y se elige en Ajustes.
 - Debajo pueden ir las notas de cada mes, el detalle por banco y el bloque `Presupuesto`.
-- Hay dos reglas de fechas para toda la app. Lo que tienes (Inicio, Cartera, colchón, objetivo y Futuro) es del mes en curso, como provisional, si ya tiene todos los saldos. Lo que ganas y gastas (Gastos, Rentabilidad, medias y año a año) llega al último mes cerrado. Cada pantalla lo dice en la primera línea. El mes en curso no genera avisos.
+- Hay dos reglas de fechas para toda la app. Lo que tienes (Inicio, Cartera, colchón, objetivo y Futuro) es del mes en curso, como provisional, si ya tiene todos los saldos. Rentabilidad y Año a año también llegan a hoy si las inversiones vienen de Portfolio Performance; si no, al último mes cerrado. Lo que ingresas, gastas y ahorras llega siempre al último mes cerrado. Cada pantalla lo dice en la primera línea. El mes en curso no genera avisos.
 - Un mes cuenta como cerrado cuando ha terminado (o es su último día) y tiene anotada `Rentab inv`. Un 0 cuenta como sin anotar. Si ha terminado y falta ese dato, sus saldos se muestran como provisionales y no entran en las rentabilidades.
 - La fila del bróker, por ejemplo `IB (RF)`, cuenta como efectivo. Sus bonos y letras cuentan como renta fija si el detalle de debajo tiene filas como `Bonos IB` o `Letras IB`.
 
@@ -57,7 +57,7 @@ Mientras un mes no está cerrado, las filas del Excel enlazadas con una cartera 
 
 ## Rentabilidad por cartera
 
-«Toda tu cartera» sale del Excel, hasta el último mes cerrado. Las demás líneas salen de Portfolio Performance y acaban en ese mismo mes: usan el valor de cada fin de mes, en euros, y encadenan los meses con el método de Dietz. Si faltan precios antiguos, se usan los de tus operaciones y se avisa.
+«Toda tu cartera» sale del Excel y, en los meses sin cerrar, también de Portfolio Performance. Las demás líneas salen de Portfolio Performance y acaban en ese mismo mes: usan el valor de cada fin de mes, en euros, y encadenan los meses con el método de Dietz. Si faltan precios antiguos, se usan los de tus operaciones y se avisa.
 
 ## Sincronización con el Mac
 
