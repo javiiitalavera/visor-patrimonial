@@ -15,7 +15,7 @@
 
   /** Mes cerrado = ya ha terminado, tiene datos y tiene rentabilidad anotada. */
   function split(model, today = new Date()) {
-    const lim = ymNow(today), withData = model.months.filter(hasData);
+    const lim = ymNow(today), withData = model.months.filter(m => hasData(m) || m.live);
     let last = -1;
     withData.forEach((m, i) => { if (m.y * 100 + m.m < lim && noted(m)) last = i; });
     // open: meses terminados sin cerrar. cur: el que está en curso, que mezcla datos de este mes y del anterior.
@@ -145,5 +145,5 @@
     return { items: out.reverse(), unknown };
   }
 
-  root.VisorCalc = { CLASES, sum, split, noted, classOf, parts, breakdown, invested, series, twr, annualize, irr, vol, byYear, monteCarlo, review, check };
+  root.VisorCalc = { CLASES, sum, split, hasData, noted, classOf, parts, breakdown, invested, series, twr, annualize, irr, vol, byYear, monteCarlo, review, check };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,4 +1,4 @@
-# Visor Patrimonial 5.1
+# Visor Patrimonial 5.2.1
 
 App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Performance. Muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: los archivos se leen en el navegador y los datos se guardan solo en ese dispositivo.
 
@@ -50,6 +50,10 @@ Antes de cambiar los datos, la app mira si faltan hojas, meses o la fila `Rentab
 - De los precios solo se guarda el de cada fin de mes y el último.
 - Los cambios de divisa son los del BCE, a través de `api.frankfurter.dev`. Es la única conexión que hace la app, y solo envía divisas y fechas. Sin conexión se usan los cambios anotados en las operaciones.
 - Los valores sin operaciones y con historial de precios, como un índice, sirven para comparar en Rentabilidad.
+
+## Filas del Excel que salen de Portfolio Performance
+
+Mientras un mes no está cerrado, las filas del Excel enlazadas con una cartera (Fondos RF, Acciones IB, Fondos RV, PP) usan el valor de Portfolio Performance: el último precio en el mes en curso y el de fin de mes en los ya terminados. Al anotar `Rentab inv`, el mes se cierra y manda lo que ponga el Excel. Si el mes en curso aún no tiene saldos, los demás siguen como el mes anterior, descontando lo que hayas comprado. Qué fila va con cada cartera se elige en Ajustes. Las cifras para cerrar el mes en el Excel están en «Ver el mes completo».
 
 ## Rentabilidad por cartera
 
