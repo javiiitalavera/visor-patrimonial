@@ -1,0 +1,63 @@
+// Pruebas del visor con datos inventados.   node pruebas/probar.mjs
+// La primera parte solo necesita Node. La segunda abre la app en un navegador: hace falta Playwright (npm i playwright en cualquier
+// carpeta y PLAYWRIGHT=/esa/carpeta/node_modules/playwright) y, si no lo encuentra, se la salta.
+import { createRequire } from 'node:module'; import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import * as X from './datos.mjs';
+const raiz = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), require = createRequire(import.meta.url);
+let mal = 0; const ok = (t, bien, ver = '') => { if (!bien) mal++; console.log(`${bien ? 'OK ' : 'MAL'} ${t}${bien ? '' : '  → ' + ver}`); };
+
+/* 1. Lectura del Excel y meses cerrados */
+const XLSX = require('../xlsx.full.min.js'); require('../parser.js'); require('../calc.js');
+const P = globalThis.VisorParser, C = globalThis.VisorCalc, lee = g => P.parseWorkbook(XLSX, new Uint8Array(X.excel({ guardado: g })));
+{
+  const m = lee('2026-12-28'), dic = m.months.find(x => x.ym === '2026-12');
+  ok('lee 36 meses', m.months.length === 36, m.months.length); ok('sabe cuándo se guardó', m.saved === '2026-12-28', m.saved);
+  ok('los activos suman el patrimonio', m.months.every(x => !C.hasData(x) || Math.abs(x.sum - x.pat) < 1)); ok('los bancos suman las cuentas', dic.acctTotal === dic.assets.Cuentas, dic.acctTotal);
+  for (const [hoy, guardado, espera] of [['2026-12-28', '2026-12-28', '2026-11'], ['2026-12-31', '2026-12-28', '2026-11'], ['2026-12-31', '2026-12-31', '2026-12'], ['2027-01-02', '2026-12-28', '2026-11'], ['2027-01-02', '2027-01-02', '2026-12']]) {
+    const c = C.split(lee(guardado), new Date(hoy + 'T12:00:00')).closed.at(-1).ym; ok(`el ${hoy} con el Excel del ${guardado}, el último mes completo es ${espera}`, c === espera, c);
+  }
+}
+
+/* 2. La app en el navegador */
+let pw = null; for (const r of [process.env.PLAYWRIGHT, 'playwright']) if (r && !pw) try { pw = require(r); } catch {}
+if (!pw) console.log('--  Sin Playwright: no se prueban las pantallas.');
+else {
+  const T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/json' };
+  const srv = http.createServer((q, r) => { const u = q.url.split('?')[0], f = path.join(raiz, u === '/' ? 'index.html' : path.normalize(u)); fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': T[path.extname(f)] || 'application/octet-stream' }); r.end(e ? '' : d); }); }).listen(0);
+  const url = `http://localhost:${srv.address().port}/`, br = await pw.chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  const abre = async (hoy, exc, inv, op = {}) => {
+    const c = await br.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, timezoneId: 'Europe/Madrid', locale: 'es-ES', ...op }), p = await c.newPage(); p.fallos = []; p.on('pageerror', e => p.fallos.push(e.message));
+    await p.clock.setFixedTime(new Date(hoy)); await p.route(/^https:/, r => r.abort()); await p.goto(url);
+    const F = [{ name: 'Inventado.xlsx', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from(X.excel(exc)) }]; if (inv) F.push({ name: 'Inventada.xml', mimeType: 'text/xml', buffer: Buffer.from(X.pp(inv)) });
+    await p.setInputFiles('#file', F); await p.waitForTimeout(1500); await p.click('.nav [data-tab=inicio]'); await p.waitForTimeout(300); return p;
+  };
+  const n = t => +t.replace(/−/g, '-').replace(/[^\d-]/g, ''), tx = (p, s) => p.innerText(s), dicPP = Math.round(X.ppDiciembre() + X.OTROS.cuentas + X.OTROS.coche + X.OTROS.broker);
+  const dicExcel = lee('2026-12-28').months.find(x => x.ym === '2026-12').pat;
+  for (const [t, hoy, exc, inv, fecha, total] of [
+    ['28 dic, inversiones de PP', '2026-12-28T12:00:00', { guardado: '2026-12-26' }, {}, '28 dic 2026', dicPP],
+    ['31 dic sin actualizar el Excel', '2026-12-31T12:00:00', { guardado: '2026-12-28' }, { acciones: '2026-12-31', fondos: '2026-12-30' }, '31 dic 2026', dicPP],
+    ['31 dic con el Excel guardado', '2026-12-31T20:00:00', { guardado: '2026-12-31' }, { acciones: '2026-12-31', fondos: '2026-12-30' }, '31 dic 2026', dicExcel],
+    ['2 ene sin actualizar el Excel', '2027-01-02T12:00:00', { guardado: '2026-12-28' }, { acciones: '2026-12-31', fondos: '2026-12-30' }, '31 dic 2026', dicPP],
+    ['28 dic sin Portfolio Performance', '2026-12-28T12:00:00', { guardado: '2026-12-26' }, null, '26 dic 2026', dicExcel]]) {
+    const p = await abre(hoy, exc, inv), v = n(await tx(p, '#h-val')), d = await tx(p, '#h-date');
+    ok(`${t}: total`, Math.abs(v - total) <= 2, `${v}, esperaba ${total}`); ok(`${t}: fecha`, d === fecha, d);
+    const b = (await p.locator('.move b').allInnerTexts()).map(n); ok(`${t}: las partes del año suman el total`, Math.abs(b.slice(0, -1).reduce((a, x) => a + x, 0) - b.at(-1)) <= 5, b.join(' '));
+    ok(`${t}: sin errores`, !p.fallos.length, p.fallos.join('; ')); await p.context().close();
+  }
+  { const p = await abre('2027-01-05T12:00:00', { guardado: '2026-12-31' }, { acciones: '2027-01-05', fondos: '2026-12-30' }); ok('en enero aparece el año nuevo', (await tx(p, '.years tbody tr')).startsWith('2027'), await tx(p, '.years tbody tr')); await p.context().close(); }
+  for (const [w, h, op] of [[320, 640], [393, 852], [430, 932, { colorScheme: 'dark' }], [1280, 900, { isMobile: false, hasTouch: false }]]) {
+    const p = await abre('2026-12-28T12:00:00', {}, {}, { viewport: { width: w, height: h }, ...op }), F = [];
+    for (const t of ['inicio', 'cartera', 'flujo', 'rentab', 'futuro']) {
+      await p.click(`.nav [data-tab=${t}]`); await p.waitForTimeout(500);
+      const f = await p.evaluate(() => { const W = document.documentElement.clientWidth, o = document.documentElement.scrollWidth > W ? ['la página'] : []; document.querySelectorAll('main .card *').forEach(x => { if (!x.offsetParent || x.closest('.scroll,svg')) return; const r = x.getBoundingClientRect(), k = x.closest('.card').getBoundingClientRect(); if (r.width && (r.right > k.right + 1 || r.left < k.left - 1)) o.push(x.innerText.slice(0, 30)); }); return o; }); if (f.length) F.push(t + ': ' + f[0]);
+    }
+    ok(`a ${w} px nada se sale`, !F.length && !p.fallos.length, [...F, ...p.fallos].join('; '));
+    if (w === 393) {
+      await p.click('.nav [data-tab=inicio]'); await p.click('main [data-month="2026-12"]'); await p.selectOption('#sheet-nav [data-nav=y]', '2025'); ok('la ficha salta de año y conserva el mes', await p.textContent('#sheet-title') === 'Diciembre de 2025', await p.textContent('#sheet-title'));
+      await p.click('#sheet-nav [data-nav=prev]'); ok('la flecha va al mes anterior', await p.textContent('#sheet-title') === 'Noviembre de 2025', await p.textContent('#sheet-title'));
+    }
+    await p.context().close();
+  }
+  await br.close(); srv.close();
+}
+console.log(mal ? `\n${mal} pruebas mal` : '\nTodo bien'); process.exit(mal ? 1 : 0);

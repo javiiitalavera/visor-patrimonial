@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.6 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.7 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -178,7 +178,9 @@
   const bare = t => t.replace(/\s*[€%]$/, ''); // en tablas estrechas, sin el símbolo
   const stat = (t, v, s = '') => `<div><dt>${t}</dt><dd>${v}${s ? `<small>${s}</small>` : ''}</dd></div>`;
   /** La fecha de los datos va siempre en el mismo sitio: la primera línea de la cabecera. */
-  const asOf = () => cap(mName(D.N)), closedTo = () => `Hasta ${mName(D.L)}`;
+  /** De cuándo son los datos: el último precio de Portfolio Performance o, si el mes sale del Excel, el día que se guardó. */
+  const lastPrice = () => X.pos.reduce((a, p) => p.open && p.s.pd > a ? p.s.pd : a, '');
+  const asOf = () => { const d = pp && D.N.live ? lastPrice() : model.saved; return d ? day(d) : cap(mName(D.N)); }, closedTo = () => `Hasta ${mName(D.L)}`;
   const plainHero = (t, date, stats) => `<header class="hero plain"><div class="wrap">${bar(t)}<p class="date">${date}</p><dl class="stats">${stats}</dl></div></header>`;
 
   /* ── Inicio ── */
@@ -246,7 +248,7 @@
     const cur = $('#cur'), L = D.N, y0 = (D.S3.filter(s => s.y < L.y).at(-1) || D.years.find(a => a.y === L.y - 1) || {}).pat, pill = (v, t) => `<span class="pill ${Math.round(v) < 0 ? 'down' : Math.round(v) ? '' : 'flat'}">${sgn(v)} ${t}</span>`;
     const show = i => {
       const s = i === null ? L : S[i], p = i === null ? null : S[0];
-      $('#h-date').textContent = cap(mName(s)); $('#h-val').textContent = eur(s.pat);
+      $('#h-date').textContent = i === null ? asOf() : cap(mName(s)); $('#h-val').textContent = eur(s.pat);
       $('#h-pills').innerHTML = (s.delta === null ? '' : pill(s.delta, 'en el mes')) + (p ? (i ? pill(s.pat - p.pat, 'desde ' + mShort(p.ym)) : '') : y0 ? pill(L.pat - y0, 'en ' + L.y) : '');
       if (i === null) cur.setAttribute('hidden', ''); else { cur.removeAttribute('hidden'); $('.v', cur).setAttribute('d', `M${X(i)} 0V${H}`); $('.d', cur).setAttribute('cx', Math.min(W - 9, Math.max(9, X(i)))); $('.d', cur).setAttribute('cy', Y(s.pat)); }
     };
@@ -316,7 +318,7 @@
     const from = `${+y0 - 1}${pp.today.slice(4)}`, div12 = C.sum(pp.tx.filter(t => t.t === 'A_DIVIDENDS' && t.d > from).map(t => t.v + (t.x || 0))), noPx = open.filter(p => !p.value);
     const noFx = pp.missing.filter(c => pp.sec.some(s => !s.idx && s.cur === c) || pp.accts.some(a => a.cur === c)); // los valores que solo sigues no cuentan
     const row = ({ p, v }) => { const g = p.gain * (p.value ? v / p.value : 0); return `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(nick(p.s))}</span><b>${eur(v)}</b><small>${pct(v / T)} del total</small><small><span class="${tone(g)}">${sgn(g)}</span>, ${set.sort === 'irr' ? (p.irr === null ? 'TIR —' : 'TIR ' + spct(p.irr)) : spct(p.gainPct)}</small></button></li>`; };
-    return plainHero('Cartera', `Portfolio Performance, ${day(pp.today)}`, stat('Valor', eur(T), open.length + ' posiciones') + stat('Ganancia latente', sgn(T - cost), spct(cost ? T / cost - 1 : null)) + stat('Dividendos', eur(div12), 'brutos, 12 meses') + stat('Ya realizado', sgn(C.sum(all.map(p => p.total)) - (T - cost)), 'con dividendos')) +
+    return plainHero('Cartera', day(lastPrice() || pp.today), stat('Valor', eur(T), open.length + ' posiciones') + stat('Ganancia latente', sgn(T - cost), spct(cost ? T / cost - 1 : null)) + stat('Dividendos', eur(div12), 'brutos, 12 meses') + stat('Ya realizado', sgn(C.sum(all.map(p => p.total)) - (T - cost)), 'con dividendos')) +
       `<div class="wrap grid">${viewBar()}
       ${noPx.length || noFx.length ? `<div class="notice wide" style="display:block">${[noPx.length ? `Sin precio: ${noPx.map(p => esc(p.s.n)).join(', ')}.` : '', noFx.length ? `Sin cambio de divisa: ${noFx.map(esc).join(', ')}.` : ''].filter(Boolean).join(' ')}</div>` : ''}
       <section class="card"><h2>Tus posiciones</h2>

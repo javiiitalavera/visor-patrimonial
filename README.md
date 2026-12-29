@@ -1,4 +1,4 @@
-# Visor Patrimonial 5.6
+# Visor Patrimonial 5.7
 
 App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Performance. Muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: los archivos se leen en el navegador y los datos se guardan solo en ese dispositivo.
 
@@ -79,3 +79,7 @@ Añade ` -s clave` al final para copiar otra vez la clave, ` -s subir` para subi
 - La clave de cifrado se abre con el código o con Face ID / Touch ID (WebAuthn con la extensión PRF, iOS 18 o posterior). Face ID está ligado al dominio: si cambia la dirección de la app, hay que activarlo de nuevo.
 - Un código de 4 números frena a quien coja el móvil desbloqueado. No resistiría a un experto con una copia de los datos.
 - Si se olvida, se borra lo guardado y se vuelve a cargar el Excel.
+
+## Pruebas
+
+`node pruebas/probar.mjs` comprueba la lectura del Excel, el paso de un mes a otro y las pantallas en cuatro tamaños. Usa solo datos inventados (`pruebas/datos.mjs`). Para la parte de las pantallas hace falta Playwright; si no está, se la salta. Conviene pasarlas antes de subir cualquier cambio.
