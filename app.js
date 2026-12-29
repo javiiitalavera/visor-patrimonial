@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.4.1 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.5 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -183,18 +183,18 @@
 
   /* ── Inicio ── */
   function inicio() {
-    const { L, open, cur } = D, stop = [...D.issues.filter(i => i.stop).map(i => i.t), ...D.rev.unknown.map(k => `¿De qué tipo es «${k}»?`)]; // solo lo que cambia las cifras
+    const stop = [...D.issues.filter(i => i.stop).map(i => i.t), ...D.rev.unknown.map(k => `¿De qué tipo es «${k}»?`)]; // solo lo que cambia las cifras
     const g = Math.min(1, D.fin / D.goal), t = simulate().median, when = t < 0 ? null : addMonths(D.N, t);
-    const liq = set.liquid ? D.liquid / set.liquid : 1, now = cur || open.at(-1) || (D.S.length > 1 ? L : null), gain = (m, p) => C.noted(m) ? m.rent : full(m, p) ? m.inv - p.inv - m.flow : null, prev = now === L ? D.S.at(-2) : open.filter(m => m !== now).at(-1) || L, curG = now && gain(now, prev);
+    const liq = set.liquid ? D.liquid / set.liquid : 1;
     return `<header class="hero"><div class="wrap">${bar('Mi patrimonio')}
         <p class="date" id="h-date"></p><p class="big" id="h-val"></p><div class="pills" id="h-pills"></div></div>
         <svg class="curve" id="curve" role="img" aria-label="Evolución del patrimonio. Desliza para ver cada mes."></svg>
         <div class="wrap">${seg('heroRange', [['12', '1 año'], ['36', '3 años'], ['60', '5 años'], ['all', 'Todo']])}</div></header>
       <div class="wrap grid">
         ${stop.length ? `<button class="notice wide" data-act="review"><span>${esc(stop.length === 1 ? stop[0] : `Hay ${stop.length} problemas al leer tu Excel que afectan a las cifras`)}</span>${icons.next}</button>` : ''}
-        ${now ? monthCard(now, prev, curG) : ''}
+        ${yearCard()}
         <section class="card wide"><h2>Año a año</h2><div class="scroll"><table class="years"><thead><tr><th>Año</th><th>Total</th><th>Cambio</th><th>Ahorro</th><th>Rentab.</th><th>%</th></tr></thead><tbody>
-          ${[...D.yearsR].reverse().map(a => `<tr><td>${a.y}</td><td>${bare(eur(a.pat))}</td><td class="${tone(a.delta || 0)}">${a.delta === null ? '—' : bare(sgn(a.delta))}</td><td>${bare(eur((D.years.find(y => y.y === a.y) || {}).aho))}</td><td class="${tone(a.rent || 0)}">${a.rent === null ? '—' : bare(sgn(a.rent))}</td><td>${a.r === null ? '—' : bare(spct(a.r))}</td></tr>`).join('')}</tbody></table></div></section>
+          ${[...D.yearsR].reverse().map(a => `<tr><td>${a.y}</td><td>${bare(eur(a.pat))}</td><td class="${tone(a.delta || 0)}">${a.delta === null ? '—' : bare(sgn(a.delta))}</td><td>${bare(eur(D.S3.some(s => s.prov && s.y === a.y) ? yearMove(a.y).aho : a.aho))}</td><td class="${tone(a.rent || 0)}">${a.rent === null ? '—' : bare(sgn(a.rent))}</td><td>${a.r === null ? '—' : bare(spct(a.r))}</td></tr>`).join('')}</tbody></table></div></section>
         ${budgetCard()}
         <section class="card"><div class="head"><h2>Objetivo de ${eur(D.goal)}</h2><b>${pct(g, 0)}</b></div>
           <div class="track"><i style="width:${g * 100}%"></i></div>
@@ -211,17 +211,24 @@
 
   const ymToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 
-  /** Qué ha movido el patrimonio este mes: las partes suman el cambio que sale debajo de la cifra grande. */
-  function monthCard(m, p, gain) {
-    const s = D.S3.find(x => x.ym === m.ym), head = `<div class="head"><h2>${cap(mName(m, false))}</h2><span class="soft">Gastado ${eur(m.gas)}</span></div>`;
-    if (!s || s.delta === null) return `<section class="card wide">${head}<dl class="stats">${stat('Inversiones', gain === null ? '—' : sgn(gain), gain === null ? 'faltan saldos' : '')}</dl></section>`;
-    // Con el Excel a medias, el ahorro es lo que de verdad han cambiado los saldos, no lo que se ha apuntado.
-    const q = D.S3[D.S3.indexOf(s) - 1], fix = q ? s.b.Fijos - q.b.Fijos : 0, dep = s.prov ? s.dep || Math.min(0, fix) : s.dep, rest = s.delta - s.rent - dep - (s.prov ? 0 : s.aho);
-    const parts = [['Ahorro', s.prov ? rest : s.aho, 'RF'], ['Inversiones', s.rent, 'blue'], ['Depreciación', dep, 'Fijos'], ['Ajustes', s.prov ? 0 : rest, 'soft']].filter(x => Math.abs(x[1]) >= 5);
-    const neg = Math.max(0, ...parts.map(x => -x[1]), -s.delta), T = neg + Math.max(0, ...parts.map(x => x[1]), s.delta) || 1, z = neg / T * 100;
+  /** Qué ha movido el patrimonio en un año: las partes suman el cambio. En los meses sin actualizar en el Excel, el ahorro
+   *  es lo que de verdad han cambiado los saldos, no lo que se ha apuntado. */
+  function yearMove(y) {
+    const o = { aho: 0, rent: 0, dep: 0, adj: 0, delta: 0 };
+    D.S3.forEach((s, i) => {
+      if (s.y !== y || s.delta === null) return;
+      const p = D.S3[i - 1], dep = s.prov ? s.dep || Math.min(0, p ? s.b.Fijos - p.b.Fijos : 0) : s.dep, rest = s.delta - s.rent - dep;
+      o.rent += s.rent; o.dep += dep; o.delta += s.delta; o.aho += s.prov ? rest : s.aho; o.adj += s.prov ? 0 : rest - s.aho;
+    });
+    return o;
+  }
+  function yearCard() {
+    const y = D.N.y, o = yearMove(y), parts = [['Ahorro', o.aho, 'RF'], ['Inversiones', o.rent, 'blue'], ['Depreciación', o.dep, 'Fijos'], ['Ajustes', o.adj, 'soft']].filter(x => Math.abs(x[1]) >= 5);
+    const neg = Math.max(0, ...parts.map(x => -x[1]), -o.delta), T = neg + Math.max(0, ...parts.map(x => x[1]), o.delta) || 1, z = neg / T * 100;
     const mv = (t, v, c, tot) => `<span class="${tot ? 'tot' : ''}">${t}</span><span class="ax" style="--z:${z}%"><i style="background:var(--${c});left:${v < 0 ? z + v / T * 100 : z}%;width:${Math.abs(v) / T * 100}%"></i></span><b class="${tot ? 'tot' : ''}">${sgn(v)}</b>`;
-    return `<section class="card wide">${head}<div class="move">${parts.map(x => mv(...x)).join('')}${mv('Total', s.delta, 'ink', true)}</div>
-      <button class="link" data-month="${m.ym}">Ver el mes completo</button></section>`;
+    return `<section class="card wide"><h2>${y}</h2>
+      <div class="move">${parts.map(x => mv(...x)).join('')}${mv('Total', o.delta, 'ink', true)}</div>
+      <button class="link" data-month="${D.N.ym}">Ver ${mName(D.N, false)}</button></section>`;
   }
 
   function budgetCard() {
@@ -387,15 +394,15 @@
     const incs = Object.entries(y.ingCat).filter(c => c[1]).sort((a, b) => b[1] - a[1]);
     return plainHero('Ingresos y gastos', closedTo(), stat('Ingresos al mes', eur(D.ing12 / D.k), 'media de 12 meses') + stat('Gastos al mes', eur(D.gas12 / D.k), 'media de 12 meses') + stat('Tasa de ahorro', pct(D.aho12 / D.ing12), 'últimos 12 meses') + stat('Meses ahorrados', minus(N1.format(free)), 'de gasto, en 12 meses')) +
       `<div class="wrap grid spend">
+      <div class="seg range wide" style="margin:0" role="group">${ys.slice(-4).map(a => `<button data-year="${a.y}" aria-pressed="${a.y === y.y}">${a.y}</button>`).join('')}</div>
+      <section class="card sp-b"><div class="head"><h2>De dónde viene el dinero</h2><b>${eur(y.ing)}</b></div><ul class="rows">${incs.map(([k, v]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b></div></li>`).join('')}</ul></section>
       <section class="card sp-a"><h2>En qué se va el dinero</h2>
-        <div class="seg" style="margin-top:12px" role="group">${ys.slice(-4).map(a => `<button data-year="${a.y}" aria-pressed="${a.y === y.y}">${a.y}</button>`).join('')}</div>
-        <p><b>${eur(y.gas)}</b>${prev ? ` <span class="soft">frente a ${eur(pg)} ${y.n < 12 ? y.n === 1 ? `en enero de ${y.y - 1}` : `de enero a ${MES[y.n - 1]} de ${y.y - 1}` : 'en ' + (y.y - 1)}</span>` : ''}</p>
+        <p style="margin-top:8px"><b>${eur(y.gas)}</b>${prev ? ` <span class="soft">frente a ${eur(pg)} ${y.n < 12 ? y.n === 1 ? `en enero de ${y.y - 1}` : `de enero a ${MES[y.n - 1]} de ${y.y - 1}` : 'en ' + (y.y - 1)}</span>` : ''}</p>
         <ul class="rows">${cats.map(([k, v, p]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b><small>${pct(v / y.gas, 0)} del gasto</small><small>${prev ? sgn(v - p) + ' que en ' + (y.y - 1) : ''}</small><span class="track"><i style="width:${Math.max(0, v) / mx * 100}%"></i>${prev ? `<u style="left:${Math.max(0, p) / mx * 100}%"></u>` : ''}</span></div></li>`).join('')}</ul>
         ${prev ? `<p class="small soft">La marca es ${y.y - 1}.</p>` : ''}</section>
-      <section class="card"><h2>Los meses de más gasto, ${y.y}</h2><ul class="rows">${D.S.filter(s => s.y === y.y).sort((a, b) => b.gas - a.gas).slice(0, 4).map(s => `<li><button class="row" data-month="${s.ym}"><span>${cap(mName(s, false))}</span><b>${eur(s.gas)}</b><small style="grid-column:1/-1">${note(s.notes.slice(0, 3).join(', ')) || 'Sin notas'}</small></button></li>`).join('')}</ul></section>
+      <section class="card sp-c"><h2>Los meses de más gasto</h2><ul class="rows">${D.S.filter(s => s.y === y.y).sort((a, b) => b.gas - a.gas).slice(0, 4).map(s => `<li><button class="row" data-month="${s.ym}"><span>${cap(mName(s, false))}</span><b>${eur(s.gas)}</b><small style="grid-column:1/-1">${note(s.notes.slice(0, 3).join(', ')) || 'Sin notas'}</small></button></li>`).join('')}</ul></section>
       ${rangeBar()}
       <section class="card wide"><h2>Ingresos y gastos, mes a mes</h2><div class="chart"><canvas id="c-flow" role="img" aria-label="Ingresos y gastos por mes"></canvas></div>${legend([['blue', 'Ingresos'], ['Fijos', 'Gastos']])}</section>
-      <section class="card sp-b"><h2>De dónde viene, ${y.y}</h2><ul class="rows">${incs.map(([k, v]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b></div></li>`).join('')}</ul></section>
       <section class="card wide"><details><summary>Todos los meses</summary><div class="scroll"><table><thead><tr><th>Mes</th><th>Ingresos</th><th>Gastos</th><th>Ahorro</th><th>Rentab.</th><th>Invertido</th><th>Patrimonio</th></tr></thead><tbody>
         ${[...R].reverse().map(s => `<tr data-ym="${s.ym}"><td>${mShort(s.ym)}</td><td>${eur(s.ing)}</td><td>${eur(s.gas)}</td><td class="${tone(s.aho)}">${sgn(s.aho)}</td><td class="${tone(s.rent)}">${sgn(s.rent)}</td><td>${eur(s.inv)}</td><td>${eur(s.pat)}</td></tr>`).join('')}</tbody></table></div></details></section></div>`;
   }
@@ -444,10 +451,10 @@
     const fld = (t, k, v, u, step, x = '') => `<label class="f">${t}<span class="in">${u === '€' ? money(k, v, step, x) : `<input type="number" inputmode="decimal" min="0" step="${step}" data-in="${k}" value="${v}" ${x}>`}${u}</span></label>`, plan = C.sum(Object.keys(L.assets).filter(k => /^pp\b|pension/i.test(k)).map(k => L.assets[k]));
     return plainHero('Futuro', asOf(), stat('Objetivo', eur(D.goal), pct(D.fin / D.goal, 0) + ' conseguido') + stat('Fecha estimada', mc.median === 0 ? 'Conseguido' : w ? 'Hacia ' + w.y : 'Más de 20 años', mc.median > 0 ? '50 % de probabilidad' : '') + stat('Tienes ahora', eur(D.fin), 'sin vehículos') + stat('Cubre', N1.format(D.fin / (D.gas12 / D.k * 12)) + ' años', 'de tu gasto actual')) +
       `<div class="wrap grid">
-      <section class="card"><h2>Probabilidad de tener tu objetivo</h2><ul class="rows">${[5, 10, 15, 20].map(n => `<li><div class="row"><span>En ${n} años <span class="soft">(${L.y + n})</span></span><b>${pct(mc.prob[n * 12], 0)}</b><span class="track"><i style="width:${mc.prob[n * 12] * 100}%"></i></span></div></li>`).join('')}</ul></section>
       <section class="card"><h2>Tus supuestos</h2><div class="fields">${fld('Rentabilidad anual', 'ret', set.ret, '%', .5, 'max="20"')}${fld('Inflación', 'infl', set.infl, '%', .5, 'max="15"')}${fld('Ahorro al mes', 'save', D.monthly, '€', 100)}${fld('Objetivo', 'goal', D.goal, '€', 10000)}</div>
         <p class="small soft" style="margin-top:12px">Regla del 4 %: ${eur(D.goal12)} con tu gasto del último año, ${eur(D.goal36)} con el de tres.</p>
         ${set.save !== null ? '<button class="link" data-act="auto">Usar mi ahorro medio</button>' : ''}</section>
+      <section class="card"><h2>Probabilidad de tener tu objetivo</h2><ul class="rows">${[5, 10, 15, 20].map(n => `<li><div class="row"><span>En ${n} años <span class="soft">(${L.y + n})</span></span><b>${pct(mc.prob[n * 12], 0)}</b><span class="track"><i style="width:${mc.prob[n * 12] * 100}%"></i></span></div></li>`).join('')}</ul></section>
       <section class="card wide"><h2>Cómo puede evolucionar en 20 años</h2><p class="small soft">En euros de hoy, antes de impuestos${plan > 0 ? '. Incluye tu plan de pensiones' : ''}</p>
         <div class="chart tall"><canvas id="c-mc" role="img" aria-label="Abanico de proyecciones a 20 años"></canvas></div>
         <div class="scroll"><table class="fit"><thead><tr><th>Dentro de</th><th>Si va mal</th><th>Mediana</th><th>Si va bien</th></tr></thead><tbody>${[5, 10, 20].map(n => `<tr><td>${n} años</td><td>${eur(mc.bands[0][n * 12])}</td><td><b>${eur(mc.bands[2][n * 12])}</b></td><td>${eur(mc.bands[4][n * 12])}</td></tr>`).join('')}</tbody></table></div>
