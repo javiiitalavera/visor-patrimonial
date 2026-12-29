@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.5 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.6 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -470,15 +470,21 @@
 
   /* ── Hojas ── */
   const sheet = $('#sheet');
-  function openSheet(title, html, back) { $('#sheet-title').textContent = title; $('#sheet-back').hidden = !back; $('#sheet-body').innerHTML = html; if (!sheet.open) sheet.showModal(); $('#sheet-body').scrollTop = 0; }
+  function openSheet(title, html, back) { $('#sheet-nav')?.remove(); $('#sheet-title').classList.remove('vh'); $('#sheet-title').textContent = title; $('#sheet-back').hidden = !back; $('#sheet-body').innerHTML = html; if (!sheet.open) sheet.showModal(); $('#sheet-body').scrollTop = 0; }
 
   function openMonth(ym) {
     const S = D.S3, i = S.findIndex(s => s.ym === ym), s = S[i]; if (!s) return;
     const list = o => `<ul class="rows">${Object.entries(o).filter(e => e[1]).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b></div></li>`).join('') || '<li><div class="row soft">Nada este mes</div></li>'}</ul>`;
+    const was = sheet.open && $('#sheet-nav') ? { top: $('#sheet-body').scrollTop, id: document.activeElement && document.activeElement.dataset.nav } : null;
     openSheet(cap(mName(s)), `<dl class="stats">${stat('Patrimonio', eur(s.pat), s.delta === null ? '' : sgn(s.delta) + ' en el mes')}${stat('Rentabilidad', spct(s.r), sgn(s.rent))}${stat('Ahorro', sgn(s.aho), s.ing ? pct(s.aho / s.ing, 0) + ' de lo ingresado' : '')}${stat('Aportado a inversión', sgn(s.flow))}</dl>
       ${s.notes.length ? `<h3>Lo que apuntaste</h3><div class="chips">${s.notes.map(n => `<span>${note(n)}</span>`).join('')}</div>` : ''}
-      <h3>Gastos, ${eur(s.gas)}</h3>${list(s.gasCat)}<h3>Ingresos, ${eur(s.ing)}</h3>${list(s.ingCat)}<h3>Patrimonio</h3>${list(s.assets)}
-      <div class="acts">${i ? `<button class="btn line" data-month="${S[i - 1].ym}">${cap(mName(S[i - 1], false))}</button>` : ''}${S[i + 1] ? `<button class="btn line" data-month="${S[i + 1].ym}">${cap(mName(S[i + 1], false))}</button>` : ''}</div>`);
+      <h3>Gastos, ${eur(s.gas)}</h3>${list(s.gasCat)}<h3>Ingresos, ${eur(s.ing)}</h3>${list(s.ingCat)}<h3>Patrimonio</h3>${list(s.assets)}`);
+    // El mes y el año se eligen en la cabecera; al cambiar se sigue en el mismo punto de la ficha.
+    const go = (d, x, t) => `<button class="icon" data-nav="${d}" ${x ? `data-month="${x.ym}"` : 'disabled'} aria-label="${t}">${icons.next}</button>`, opt = (v, t, on) => `<option value="${v}" ${on ? 'selected' : ''}>${t}</option>`;
+    $('#sheet-title').classList.add('vh');
+    $('#sheet-title').insertAdjacentHTML('afterend', `<div id="sheet-nav">${go('prev', S[i - 1], 'Mes anterior')}<select data-nav="m" aria-label="Mes">${S.filter(x => x.y === s.y).map(x => opt(x.ym, cap(mName(x, false)), x === s)).join('')}</select><select data-nav="y" aria-label="Año">${[...new Set(S.map(x => x.y))].reverse().map(y => opt(y, y, y === s.y)).join('')}</select>${go('next', S[i + 1], 'Mes siguiente')}</div>`);
+    if (was) $('#sheet-body').scrollTop = was.top;
+    const f = was && was.id && $(`#sheet-nav [data-nav="${was.id}"]:not(:disabled)`); (f || $('header [data-act=close]', sheet)).focus({ preventScroll: true });
   }
   function openAsset(k) {
     const R = D.S3.filter(s => s.assets[k] !== undefined), c = C.classOf(k, set.map), last = R.at(-1);
@@ -802,6 +808,8 @@
   document.addEventListener('change', e => {
     const t = e.target, d = t.dataset;
     if (t.id === 'file') { const fs = [...t.files]; t.value = ''; load(fs); return; }
+    if (d.nav === 'm') { openMonth(t.value); return; }
+    if (d.nav === 'y') { const R = D.S3.filter(s => s.y === +t.value), m = +$('#sheet-nav [data-nav=m]').value.slice(5); openMonth((R.find(s => s.m === m) || (m < R[0].m ? R[0] : R.at(-1))).ym); return; }
     if (d.bio !== undefined) { const on = t.checked; (on ? bioOn() : Promise.resolve(K.dropBio())).then(() => { t.checked = K.bio; }); return; }
     if (d.in) {
       if (d.in === 'anBench' || d.in === 'group' || d.in === 'sort') set[d.in] = t.value;
