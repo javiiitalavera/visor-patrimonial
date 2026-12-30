@@ -28,6 +28,12 @@ const P = globalThis.VisorParser, C = globalThis.VisorCalc, lee = g => P.parseWo
   ok('lo anotado en el bróker', r.cash === 18, r.cash); const e = R(m, 2026, '2026-01'); ok('corta en el mes pedido', e.groups[0].items[0].v === 15 * 11 - 100 - 55 && e.cash === 0, JSON.stringify(e));
 }
 
+/* Proyección año a año */
+{
+  const Y = C.yearly({ inv: 1000, cash: 50, monthly: 10, real: 0, years: 2, from: { y: 2026, m: 12 } }); ok('sin rentabilidad solo suma el ahorro', Y.length === 2 && Y[0].y === 2027 && Y[0].aho === 120 && Y[1].total === 1290, JSON.stringify(Y));
+  const Z = C.yearly({ inv: 1000, cash: 0, monthly: 0, real: .04, years: 20, from: { y: 2027, m: 3 }, done: { aho: 30, rent: 5 } }); ok('a mitad de año cuenta lo ya hecho y acaba en diciembre', Z[0].y === 2027 && Z[0].aho === 30 && Math.abs(Z[0].rent - 5 - (1000 * 1.04 ** .75 - 1000)) < 1e-6 && Math.abs(Z[1].total / Z[0].total - 1.04) < 1e-9, JSON.stringify(Z.slice(0, 2)));
+}
+
 /* 2. La app en el navegador */
 let pw = null; for (const r of [process.env.PLAYWRIGHT, 'playwright']) if (r && !pw) try { pw = require(r); } catch {}
 if (!pw) console.log('--  Sin Playwright: no se prueban las pantallas.');
@@ -72,6 +78,9 @@ else {
     }
     ok(`a ${w} px nada se sale`, !F.length && !p.fallos.length, [...F, ...p.fallos].join('; '));
     if (w === 393) {
+      await p.click('.nav [data-tab=futuro]'); await p.click('#plan .link'); await p.waitForTimeout(300);
+      const T = await p.evaluate(() => [...document.querySelectorAll('#plan tbody tr')].map(r => { const R = r.getBoundingClientRect(); return [...r.cells].every(c => { const q = c.getBoundingClientRect(); return q.top >= R.top - 1 && q.bottom <= R.bottom + 1 && q.width > 10; }); }));
+      ok('la tabla de Futuro se despliega y cada cifra está en su fila', T.length === 20 && T.every(Boolean), T.join(' '));
       await p.click('.nav [data-tab=inicio]'); await p.click('main [data-month="2026-12"]'); await p.selectOption('#sheet-nav [data-nav=y]', '2025'); ok('la ficha salta de año y conserva el mes', await p.textContent('#sheet-title') === 'Diciembre de 2025', await p.textContent('#sheet-title'));
       await p.click('#sheet-nav [data-nav=prev]'); ok('la flecha va al mes anterior', await p.textContent('#sheet-title') === 'Noviembre de 2025', await p.textContent('#sheet-title'));
     }

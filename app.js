@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.9 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.10 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -12,7 +12,7 @@
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   /** Ajustes guardados, sin los de funciones que ya no existen. */
   function tidy(o) { const n = { ...DEF }; for (const k in o || {}) if (k in DEF) n[k] = o[k]; if (n.view === 'analisis') n.view = 'posiciones'; return n; }
-  let set = tidy(read(LS_SET)), model = null, pp = null, D = null, X = null, charts = [], catYear = null, sumYear = null;
+  let set = tidy(read(LS_SET)), model = null, pp = null, D = null, X = null, charts = [], catYear = null, sumYear = null, allYears = false;
   /* Sin código, datos y ajustes se guardan tal cual. Con código, todo va cifrado y fuera solo queda el aspecto. */
   let queue = Promise.resolve();
   const persist = () => queue = queue.then(async () => {
@@ -469,7 +469,7 @@
   }
   function futuro() {
     simulate();
-    const L = D.N, w = mc.median < 0 ? null : addMonths(L, mc.median), b = Object.entries(model.budgets).map(([y, v]) => ({ y: +y, ...v })).filter(v => v.fin && v.y > D.L.y);
+    const L = D.N, w = mc.median < 0 ? null : addMonths(L, mc.median), P = C.yearly({ ...D, years: YEARS, from: L, done: L.m < 12 ? yearMove(L.y) : undefined });
     const fld = (t, k, v, u, step, x = '') => `<label class="f">${t}<span class="in">${u === '€' ? money(k, v, step, x) : `<input type="number" inputmode="decimal" min="0" step="${step}" data-in="${k}" value="${v}" ${x}>`}${u}</span></label>`, plan = C.sum(Object.keys(L.assets).filter(k => /^pp\b|pension/i.test(k)).map(k => L.assets[k]));
     return plainHero('Futuro', asOf(), stat('Objetivo', eur(D.goal), pct(D.fin / D.goal, 0) + ' conseguido') + stat('Fecha estimada', mc.median === 0 ? 'Conseguido' : w ? 'Hacia ' + w.y : 'Más de 20 años', mc.median > 0 ? '50 % de probabilidad' : '') + stat('Tienes ahora', eur(D.fin), 'sin vehículos') + stat('Cubre', N1.format(D.fin / (D.gas12 / D.k * 12)) + ' años', 'de tu gasto actual')) +
       `<div class="wrap grid">
@@ -478,10 +478,9 @@
         ${set.save !== null ? '<button class="link" data-act="auto">Usar mi ahorro medio</button>' : ''}</section>
       <section class="card"><h2>Probabilidad de tener tu objetivo</h2><ul class="rows">${[5, 10, 15, 20].map(n => `<li><div class="row"><span>En ${n} años <span class="soft">(${L.y + n})</span></span><b>${pct(mc.prob[n * 12], 0)}</b><span class="track"><i style="width:${mc.prob[n * 12] * 100}%"></i></span></div></li>`).join('')}</ul></section>
       <section class="card wide"><h2>Cómo puede evolucionar en 20 años</h2><p class="small soft">En euros de hoy, antes de impuestos${plan > 0 ? '. Incluye tu plan de pensiones' : ''}</p>
-        <div class="chart tall"><canvas id="c-mc" role="img" aria-label="Abanico de proyecciones a 20 años"></canvas></div>
-        <div class="scroll"><table class="fit"><thead><tr><th>Dentro de</th><th>Si va mal</th><th>Mediana</th><th>Si va bien</th></tr></thead><tbody>${[5, 10, 20].map(n => `<tr><td>${n} años</td><td>${eur(mc.bands[0][n * 12])}</td><td><b>${eur(mc.bands[2][n * 12])}</b></td><td>${eur(mc.bands[4][n * 12])}</td></tr>`).join('')}</tbody></table></div>
-        </section>
-      ${b.length ? `<section class="card wide"><h2>El plan de tu Excel</h2><p class="small soft">Con vehículos y en euros de cada año</p><div class="scroll"><table class="years"><thead><tr><th>Año</th><th>Total</th><th>Cambio</th><th>Ahorro</th><th>Rentab.</th><th>Deprec.</th></tr></thead><tbody>${b.map(v => `<tr><td>${v.y}</td><td><b>${bare(eur(v.fin))}</b></td><td>${bare(sgn(v.fin - v.ini))}</td><td>${bare(eur(v.aho))}</td><td>${bare(eur(v.rent))}</td><td>${bare(eur(v.dep))}</td></tr>`).join('')}</tbody></table></div></section>` : ''}</div>`;
+        <div class="chart tall"><canvas id="c-mc" role="img" aria-label="Abanico de proyecciones a 20 años"></canvas></div></section>
+      <section class="card wide" id="plan"><h2>Año a año</h2><p class="small soft">En euros de hoy, sin vehículos</p><div class="scroll"><table class="years"><thead><tr><th>Año</th><th>Ahorro</th><th>Rentabilidad</th><th>Total</th></tr></thead><tbody>${(allYears ? P : P.slice(0, 5)).map(a => `<tr><td>${a.y}</td><td class="${a.aho >= a.rent ? 'hv' : 'soft'}">${bare(eur(a.aho))}</td><td class="${a.rent > a.aho ? 'hv' : 'soft'}">${bare(eur(a.rent))}</td><td><b>${bare(eur(a.total))}</b></td></tr>`).join('')}</tbody></table></div>
+        <button class="link" data-act="years" aria-expanded="${allYears}">${allYears ? 'Ver menos' : `Ver los ${P.length} años`}</button></section></div>`;
   }
   function futuroCharts() {
     const B = mc.bands, pick = a => a.filter((_, i) => i % 3 === 0), n = pick(B[0]).length, lb = Array.from({ length: n }, (_, i) => { const m = addMonths(D.N, i * 3); return MES[m.m - 1].slice(0, 3) + ' ' + m.y; }), blue = css('--blue');
@@ -807,6 +806,7 @@
     okAll: () => { const p = pending(); set.seen = [...set.seen, ...p.now, ...p.old].map(i => i.id || i); save(); render(); openReview(); },
     okNone: () => { set.seen = []; save(); render(); openReview(); },
     hide: () => { set.hide = !set.hide; save(); render(); },
+    years: () => { allYears = !allYears; render(); const b = $('#plan .link'); if (!allYears) $('#plan').scrollIntoView({ block: 'start' }); b.focus({ preventScroll: true }); },
     auto: () => { set.save = null; save(); render(); },
     ppOff: async () => { pp = X = null; try { localStorage.removeItem(LS_PP); } catch { /* sin almacenamiento */ } await persist(); render(); openSettings('datos'); toast('Portfolio Performance desvinculado'); },
     wipe: () => { $('#wipe').innerHTML = '<button class="btn danger" data-act="wipe2">Sí, borrar</button><button class="btn line" data-page="copia">Cancelar</button>'; },

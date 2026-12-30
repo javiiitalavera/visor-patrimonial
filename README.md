@@ -1,4 +1,4 @@
-# Visor Patrimonial 5.9
+# Visor Patrimonial 5.10
 
 App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Performance. Muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: los archivos se leen en el navegador y los datos se guardan solo en ese dispositivo.
 
@@ -39,6 +39,7 @@ Antes de cambiar los datos, la app mira si faltan hojas, meses o la fila `Rentab
 
 ## Ajustes
 
+- **Año a año**, en Futuro: cada año, lo que ahorras, lo que rinde lo acumulado y el total, sin azar y en euros de hoy, con los mismos supuestos que la gráfica. En negrita, lo que más pesa ese año.
 - El objetivo queda fijo la primera vez que se abre la app, en 25 veces el gasto anual, y se cambia en Futuro.
 - «Copia de ajustes» crea `ajustes-visor.json`, sin saldos y sin cifrar. Se recupera eligiéndolo con el botón de actualizar.
 - No subas a este repositorio ni el Excel, ni el archivo de Portfolio Performance, ni la copia de ajustes: es público.

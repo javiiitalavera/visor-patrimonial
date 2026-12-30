@@ -112,6 +112,14 @@
     return { bands, prob, median: prob.findIndex(p => p >= 0.5) };
   }
 
+  /** Proyección año a año sin azar, con los mismos supuestos que el Montecarlo y en euros de hoy: lo ahorrado, lo que rinde y el
+   *  total a cada diciembre. `from` es el mes de los saldos; `done`, lo ya ahorrado y ganado ese año si aún no ha acabado. */
+  function yearly({ inv, cash, monthly, real, years, from, done = { aho: 0, rent: 0 } }) {
+    const g = Math.pow(1 + real, 1 / 12) - 1, out = []; let y = from.y, m = from.m, a = done.aho, r = done.rent, v = inv;
+    for (let t = 0; t < years * 12; t++) { if (++m > 12) { m = 1; y++; a = r = 0; } const x = v * g; v += x + monthly; a += monthly; r += x; if (m === 12) out.push({ y, aho: a, rent: r, total: v + cash }); }
+    return out;
+  }
+
   /** Problemas de lectura que cambiarían las cifras sin que se note. `stop`: mejor no usar el archivo sin preguntar. */
   function check(model, today = new Date()) {
     const out = [], M = model.months, MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'], nm = m => `${MES[m.m - 1]} de ${m.y}`;
@@ -145,5 +153,5 @@
     return { items: out.reverse(), unknown };
   }
 
-  root.VisorCalc = { CLASES, sum, split, hasData, noted, classOf, parts, breakdown, invested, series, twr, annualize, irr, vol, byYear, monteCarlo, review, check };
+  root.VisorCalc = { CLASES, sum, split, hasData, noted, classOf, parts, breakdown, invested, series, twr, annualize, irr, vol, byYear, monteCarlo, yearly, review, check };
 })(typeof window !== 'undefined' ? window : globalThis);
