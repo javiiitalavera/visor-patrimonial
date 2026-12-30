@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.11 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.12 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -71,7 +71,7 @@
     const SR = live.length ? C.series([...closed, ...live], model, set.map) : S, now = new Date(), part = SR.at(-1).ym === ymToday() ? now.getDate() / new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() : 1;
     items.items.forEach(i => { i.id = [i.ym, i.t, Math.round(i.d.a[1]), Math.round(i.d.b[1])].join('|'); });
     return { SR, part, yearsR: C.byYear(SR, model), issues: C.check(model), S, L, S2, H, S3, N, goal12, goal36, open, cur, l12, k, gas12, aho12, ing12, inv, cash, fin, goal, monthly, real, vol: C.vol(S), years: C.byYear(S, model), liquid: (acc.length ? C.sum(acc.map(a => a[1])) - (N.spent || 0) : N.assets.Cuentas || 0) - noLiq, noLiq,
-      rent12: C.sum(l12.map(s => s.rent)), r12: C.twr(l12), rev: items };
+      r12: C.twr(l12), rev: items };
   }
 
   /** Lo que vale cada fila del Excel según Portfolio Performance: con el último precio si es de ese mes, o a fin de mes si ya pasó. */
@@ -273,11 +273,11 @@
         ${cls.map(c => `<div class="group"><span>${dot(c)}${NOMBRE[c]}</span><span>${eur(L.b[c])}, ${pct(L.b[c] / tot, 0)}</span></div>
           <ul class="rows">${Object.keys(L.assets).filter(k => { const q = part(k); return q[c] || (q[c] === 0 && Object.values(q).every(v => !v)); }).map(k => { const d = dec ? L.assets[k] - prevA(dec, k) : 0; return `<li><button class="row" data-asset="${esc(k)}"><span>${esc(k)}</span><b>${eur(part(k)[c])}</b><small>${sgn(L.assets[k] - prevA(p1, k))} en el mes</small><small>${sgn(d)} en ${L.y}</small></button></li>`; }).join('')}</ul>`).join('')}
         </section>
-      <div style="display:grid;gap:inherit;align-content:start">
-      ${acc.length ? `<section class="card"><h2>Cuentas, por banco</h2><ul class="rows">${acc.map(([k, v]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b>${set.noLiquid.includes(k) ? '<small>No cuenta como liquidez</small>' : ''}</div></li>`).join('')}</ul></section>` : ''}</div>
+      <div class="side">
+      ${acc.length ? `<section class="card"><h2>Cuentas, por banco</h2><ul class="rows">${acc.map(([k, v]) => `<li><div class="row"><span>${esc(k)}</span><b>${eur(v)}</b>${set.noLiquid.includes(k) ? '<small>No cuenta como liquidez</small>' : ''}</div></li>`).join('')}</ul></section>` : ''}
       ${rangeBar()}
       <section class="card wide"><h2>Cómo ha cambiado el reparto</h2><div style="margin-top:12px">${seg('comp', [['eur', 'En euros'], ['pct', 'En porcentaje']], 'range')}</div>
-        <div class="chart tall"><canvas id="c-comp" role="img" aria-label="Evolución del patrimonio por clase de activo"></canvas></div>${legend(C.CLASES.filter(c => ranged().some(s => s.b[c])).map(c => [c, NOMBRE[c]]))}</section></div>`;
+        <div class="chart tall"><canvas id="c-comp" role="img" aria-label="Evolución del patrimonio por clase de activo"></canvas></div>${legend(C.CLASES.filter(c => ranged().some(s => s.b[c])).map(c => [c, NOMBRE[c]]))}</section></div></div>`;
   }
   function carteraCharts() {
     if (set.view === 'posiciones') return;
@@ -318,16 +318,19 @@
     deriveX(); const all = X.pos, open = all.filter(p => p.open), gone = all.filter(p => !p.open).sort((a, b) => b.total - a.total), { L, T } = groups(open), cost = C.sum(open.filter(p => p.s.p).map(p => p.cost)), y0 = pp.today.slice(0, 4);
     const from = `${+y0 - 1}${pp.today.slice(4)}`, div12 = C.sum(pp.tx.filter(t => t.t === 'A_DIVIDENDS' && t.d > from).map(t => t.v + (t.x || 0))), noPx = open.filter(p => !p.value);
     const noFx = pp.missing.filter(c => pp.sec.some(s => !s.idx && s.cur === c) || pp.accts.some(a => a.cur === c)); // los valores que solo sigues no cuentan
-    const row = ({ p, v }) => { if (!p.s.p) return `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(nick(p.s))}</span><b>—</b><small>Sin precio</small></button></li>`; const g = p.gain * (p.value ? v / p.value : 0); return `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(nick(p.s))}</span><b>${eur(v)}</b><small>${pct(v / T)} del total</small><small><span class="${tone(g)}">${sgn(g)}</span>, ${set.sort === 'irr' ? (p.irr === null ? 'TIR —' : 'TIR ' + spct(p.irr)) : spct(p.gainPct)}</small></button></li>`; };
+    const row = ({ p, v }) => { const nm = `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(nick(p.s))}</span>`; if (!p.s.p) return `${nm}<b>—</b><small>Sin precio</small></button></li>`;
+      const g = p.gain * (p.value ? v / p.value : 0), tir = p.irr === null ? '—' : spct(p.irr), alt = set.sort === 'irr';
+      return `${nm}<b>${eur(v)}</b><small>${pct(v / T)}<i class="mob"> del total</i></small><small class="g"><span class="${tone(g)}">${sgn(g)}</span><i class="mob">, ${alt ? 'TIR ' + tir : ''}</i><span${alt ? ' class="pc"' : ''}>${spct(p.gainPct)}</span></small><small class="pc">${tir}</small></button></li>`; };
+    const cap4 = g => { const x = g.v - g.cost; return `<span class="pc ${tone(x)}">${sgn(x)}</span><span class="pc">${spct(g.cost ? x / g.cost : null)}</span><span class="pc"></span>`; };
     return plainHero('Cartera', day(lastPrice() || pp.today), stat('Valor', eur(T), open.length + ' posiciones') + stat('Ganancia latente', sgn(T - cost), spct(cost ? T / cost - 1 : null)) + stat('Dividendos', eur(div12), 'brutos, 12 meses') + stat('Ya realizado', sgn(C.sum(all.map(p => p.done))), 'con dividendos')) +
       `<div class="wrap grid">${viewBar()}
       ${noPx.length || noFx.length ? `<div class="notice wide" style="display:block">${[noPx.length ? `Sin precio: ${noPx.map(p => esc(p.s.n)).join(', ')}.` : '', noFx.length ? `Sin cambio de divisa: ${noFx.map(esc).join(', ')}.` : ''].filter(Boolean).join(' ')}</div>` : ''}
-      <section class="card"><h2>Tus posiciones</h2>
+      <section class="card wide tabla"><h2>Tus posiciones</h2>
         <div class="pick"><label>Agrupar por<select class="sel" data-in="group"><option value="nada">Sin agrupar</option><option value="cartera" ${set.group === 'cartera' ? 'selected' : ''}>Cartera</option>${pp.tax.filter(t => t.c.some(c => c.a.length)).map(t => `<option value="t:${esc(t.n)}" ${set.group === 't:' + t.n ? 'selected' : ''}>${esc(t.n)}</option>`).join('')}</select></label>
         <label>Ordenar por<select class="sel" data-in="sort">${[['value', 'Valor'], ['gain', 'Ganancia en €'], ['gainPct', 'Ganancia en %'], ['irr', 'Rentabilidad anual']].map(([v, t]) => `<option value="${v}" ${set.sort === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
-        ${L.map(g => (g.n ? `<div class="group"><span>${esc(g.n)}</span><span>${eur(g.v)}, ${pct(g.v / T, 0)}</span></div>` : '') + `<ul class="rows">${g.items.map(row).join('')}</ul>`).join('')}</section>
-      <div style="display:grid;gap:inherit;align-content:start">
-      ${gone.length ? `<section class="card"><details><summary>Ya vendidas (${gone.length})</summary><ul class="rows">${gone.map(p => `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(nick(p.s))}</span><b class="${tone(p.total)}">${sgn(p.total)}</b><small>Resultado final</small><small>${spct(p.totalPct)}</small></button></li>`).join('')}</ul></details></section>` : ''}</div></div>`;
+        <div class="cols pc" aria-hidden="true"><span></span><span>Valor</span><span>Peso</span><span>Ganancia</span><span>Ganancia %</span><span>TIR anual</span></div>
+        ${L.map(g => (g.n ? `<div class="group"><span>${esc(g.n)}</span><span class="t"><span>${eur(g.v)}</span><i class="mob">, </i><span>${pct(g.v / T, 0)}</span></span>${cap4(g)}</div>` : '') + `<ul class="rows">${g.items.map(row).join('')}</ul>`).join('')}</section>
+      ${gone.length ? `<section class="card wide"><details><summary>Ya vendidas (${gone.length})</summary><ul class="rows two">${gone.map(p => `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(nick(p.s))}</span><b class="${tone(p.total)}">${sgn(p.total)}</b><small>Resultado final</small><small>${spct(p.totalPct)}</small></button></li>`).join('')}</ul></details></section>` : ''}</div>`;
   }
   const TIPO = { BUY: 'Compra', SELL: 'Venta', DELIVERY_INBOUND: 'Entrada', DELIVERY_OUTBOUND: 'Salida', TRANSFER: 'Traspaso', A_DIVIDENDS: 'Dividendo', A_FEES: 'Comisión', A_FEES_REFUND: 'Comisión devuelta', A_TAXES: 'Impuesto', A_TAX_REFUND: 'Impuesto devuelto' };
   function openPos(i) {
@@ -443,7 +446,6 @@
   function rentab() {
     const S = D.SR, n = S.length - 1 + D.part, t = C.twr(S), an = C.annualize(t, n), t0 = C.irr(S), tir = t0 === null ? null : Math.pow(1 + t0, S.length / n) - 1, y = D.yearsR.at(-1), last = S.at(-1), dd = S.reduce((a, b) => b.dd < a.dd ? b : a), ys = D.yearsR.filter(a => a.r !== null).reverse();
     const mx = .08, heat = r => { const a = Math.min(1, Math.abs(r) / mx), c = r >= 0 ? '--blue' : '--Fijos'; return `background:color-mix(in srgb,var(${c}) ${Math.round(8 + a * 80)}%,var(--card));color:${ink(c, .08 + a * .8)}`; };
-    const y12 = S.slice(-12), rent12 = C.sum(y12.map(s => s.rent)), gas12 = C.sum(y12.map(s => s.gas)), cov = rent12 / gas12; // los dos, en los mismos meses
     return plainHero('Rentabilidad', `Hasta ${mName(last)}`, stat('Rentabilidad anual', spct(an), `media desde ${S[0].y}`) + stat('TIR anual', tir === null ? '—' : spct(tir), 'con aportaciones') + stat(`En ${y.y}`, spct(y.r), sgn(y.rent)) + stat('Mayor caída', pct(dd.dd), mShort(dd.ym))) +
       `<div class="wrap grid">
       ${rangeBar()}
@@ -452,9 +454,7 @@
       <section class="card wide"><h2>Mes a mes</h2>
         <div class="scroll"><table class="heat"><thead><tr><th>Año</th><th>Total</th>${MES.map(m => `<th>${m.slice(0, 3)}</th>`).join('')}</tr></thead><tbody>
         ${ys.map(a => `<tr><td>${a.y}</td><td class="yr">${spct(a.r)}</td>${MES.map((_, i) => { const s = S.find(x => x.y === a.y && x.m === i + 1); return s ? `<td><button data-month="${s.ym}" style="${heat(s.r)}" aria-label="${mName(s)}: ${spct(s.r)}">${minus(N1.format(s.r * 100))}</button></td>` : '<td></td>'; }).join('')}</tr>`).join('')}</tbody></table></div></section>
-      <section class="card"><h2>Caídas desde máximos</h2><div class="chart"><canvas id="c-dd" role="img" aria-label="Caídas desde máximos"></canvas></div></section>
-      <section class="card"><div class="head"><h2>Lo que gana tu cartera frente a lo que gastas</h2><b>${pct(cov, 0)}</b></div><div class="track"><i style="width:${Math.max(0, Math.min(1, cov)) * 100}%"></i></div>
-        <p>${sgn(rent12)} frente a ${eur(gas12)}, en 12 meses</p></section></div>`;
+      <section class="card wide"><h2>Caídas desde máximos</h2><div class="chart"><canvas id="c-dd" role="img" aria-label="Caídas desde máximos"></canvas></div></section></div>`;
   }
   function rentabCharts() {
     perfChart(); const R = ranged();
