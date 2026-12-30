@@ -109,6 +109,9 @@ main{padding-bottom:calc(84px + var(--sab));outline:0}
 .row .track u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);border-radius:2px}
 .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:9px;flex:none}
 .stack{display:flex;gap:2px;height:22px;margin:16px 0 4px}.stack i{border-radius:4px}
+.head.mid{align-items:center}.head .sel{width:auto;flex:none}.total{font-size:30px;font-weight:700;letter-spacing:-.02em;margin:6px 0 0}
+.row .ax{grid-column:1/-1;position:relative;height:7px;margin:5px 0 3px}.row .ax::before{content:"";position:absolute;left:var(--z);top:-3px;bottom:-3px;width:1px;background:var(--line)}.row .ax i{position:absolute;top:0;bottom:0;border-radius:4px;min-width:3px}
+.sum .nm{font-weight:600}.sum .rows{margin:0 0 6px 14px}.sum .rows .nm{font-weight:inherit}
 .group{display:flex;justify-content:space-between;font-weight:700;padding:16px 0 4px;border-bottom:1px solid var(--line)}
 .group:first-of-type{padding-top:8px}
 .chart{position:relative;height:250px;margin-top:14px}.chart.tall{height:310px}
@@ -148,6 +151,7 @@ label.f{display:block;font-size:14px;color:var(--soft)}
 .row .nm{overflow-wrap:anywhere}
 summary{font-size:18px;font-weight:700;cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:space-between;list-style:none}summary::-webkit-details-marker{display:none}
 summary::after{content:"";width:9px;height:9px;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 6px 5px 0}details[open]>summary::after{transform:rotate(225deg);margin-bottom:-5px}
+.sum summary{display:grid;justify-content:stretch;font-size:inherit;font-weight:inherit}.sum summary::after{display:none}.sum summary .nm::after{content:"";display:inline-block;width:7px;height:7px;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(-45deg);margin:0 0 2px 9px}.sum details[open]>summary .nm::after{transform:rotate(45deg);margin-bottom:4px}
 .steps{margin:14px 0 18px;padding-left:22px}.steps li{padding:4px 0}
 .pass{width:100%;min-height:50px;font-size:17px;border:0;border-radius:12px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line);padding:0 14px;margin:14px 0}
 

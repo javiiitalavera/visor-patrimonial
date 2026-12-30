@@ -1,4 +1,4 @@
-# Visor Patrimonial 5.7
+# Visor Patrimonial 5.9
 
 App web que lee tu Excel de cuentas y, si quieres, tu archivo de Portfolio Performance. Muestra patrimonio, cartera, gastos, rentabilidad y proyección. No tiene servidor: los archivos se leen en el navegador y los datos se guardan solo en ese dispositivo.
 
@@ -58,6 +58,10 @@ Mientras un mes no está cerrado, las filas del Excel enlazadas con una cartera 
 ## Rentabilidad por cartera
 
 «Toda tu cartera» sale del Excel y, en los meses sin cerrar, también de Portfolio Performance. Las demás líneas salen de Portfolio Performance y acaban en ese mismo mes: usan el valor de cada fin de mes, en euros, y encadenan los meses con el método de Dietz. Si faltan precios antiguos, se usan los de tus operaciones y se avisa.
+
+## Qué ha sumado y restado
+
+Por cada inversión y año: valor final menos valor inicial, menos lo aportado, más dividendos, todo en euros y de Portfolio Performance. «Saldo en bróker» son los intereses y cargos anotados en las cuentas. El total es el mismo de «Año a año», y la diferencia entre ambos va en «Ajustes». Un año solo aparece si no faltan precios y esa diferencia no pasa del 1 % de lo invertido.
 
 ## Sincronización con el Mac
 

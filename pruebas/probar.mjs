@@ -18,6 +18,16 @@ const P = globalThis.VisorParser, C = globalThis.VisorCalc, lee = g => P.parseWo
   }
 }
 
+/* Resultado de un año por inversión */
+{
+  require('../pp.js'); const R = globalThis.VisorPP.yearResult, m = { months: ['2025-11', '2025-12', '2026-01'], ports: ['A', 'B'], sec: [{ h: [9, 10, 11], p: 13 }, { h: [5, 5, 5], p: 4 }],
+    tx: [{ d: '2025-11-03', t: 'BUY', s: 0, f: 0, q: 10, v: 90 }, { d: '2026-01-10', t: 'BUY', s: 0, f: 0, q: 5, v: 55 }, { d: '2026-02-01', t: 'SELL', s: 0, f: 0, q: 3, v: 36 }, { d: '2026-02-02', t: 'A_DIVIDENDS', s: 0, v: 7 },
+      { d: '2026-01-15', t: 'BUY', s: 1, f: 0, q: 10, v: 50 }, { d: '2026-02-03', t: 'TRANSFER', s: 1, f: 1, o: 0, q: 10, v: 50 }, { d: '2026-02-04', t: 'A_INTEREST', a: 0, v: 20 }, { d: '2026-02-05', t: 'A_FEES', a: 0, v: 2 }] };
+  const r = R(m, 2026), g = f => r.groups.find(x => x.f === f), v = (f, s) => g(f).items.find(x => x.s === s).v;
+  ok('ganancia del año con compras, ventas y dividendos', v(0, 0) === 12 * 13 - 100 - 55 + 36 + 7, v(0, 0)); ok('un traspaso no crea ganancia', !g(0).items.some(x => x.s === 1) && v(1, 1) === -10, v(1, 1));
+  ok('lo anotado en el bróker', r.cash === 18, r.cash); const e = R(m, 2026, '2026-01'); ok('corta en el mes pedido', e.groups[0].items[0].v === 15 * 11 - 100 - 55 && e.cash === 0, JSON.stringify(e));
+}
+
 /* 2. La app en el navegador */
 let pw = null; for (const r of [process.env.PLAYWRIGHT, 'playwright']) if (r && !pw) try { pw = require(r); } catch {}
 if (!pw) console.log('--  Sin Playwright: no se prueban las pantallas.');
@@ -43,6 +53,15 @@ else {
     ok(`${t}: total`, Math.abs(v - total) <= 2, `${v}, esperaba ${total}`); ok(`${t}: fecha`, d === fecha, d);
     const b = (await p.locator('.move b').allInnerTexts()).map(n); ok(`${t}: las partes del año suman el total`, Math.abs(b.slice(0, -1).reduce((a, x) => a + x, 0) - b.at(-1)) <= 5, b.join(' '));
     ok(`${t}: sin errores`, !p.fallos.length, p.fallos.join('; ')); await p.context().close();
+  }
+  for (const [t, hoy, exc, inv] of [['28 dic', '2026-12-28T12:00:00', { guardado: '2026-12-26' }, {}], ['5 ene', '2027-01-05T12:00:00', { guardado: '2026-12-31' }, { acciones: '2027-01-05', fondos: '2026-12-30' }]]) {
+    const p = await abre(hoy, exc, inv); await p.click('.nav [data-tab=rentab]'); await p.waitForTimeout(400); const hay = await p.locator('.sum').count();
+    if (!hay) { ok(`${t}: qué ha sumado y restado`, !p.fallos.length, p.fallos.join('; ')); console.log('--  Sin años que casen con estos datos.'); await p.context().close(); continue; }
+    for (const y of await p.locator('[data-in=sumYear] option').allInnerTexts()) {
+      await p.selectOption('[data-in=sumYear]', y); const tot = n(await tx(p, '.total')), v = (await p.locator('.sum > li').evaluateAll(L => L.map(l => l.querySelector('b').innerText))).map(n);
+      ok(`${t}: lo que suma y resta en ${y} da el total`, Math.abs(v.reduce((a, x) => a + x, 0) - tot) <= v.length, `${v.join(' ')} / ${tot}`);
+    }
+    ok(`${t}: sin errores en Rentabilidad`, !p.fallos.length, p.fallos.join('; ')); await p.context().close();
   }
   { const p = await abre('2027-01-05T12:00:00', { guardado: '2026-12-31' }, { acciones: '2027-01-05', fondos: '2026-12-30' }); ok('en enero aparece el año nuevo', (await tx(p, '.years tbody tr')).startsWith('2027'), await tx(p, '.years tbody tr')); await p.context().close(); }
   for (const [w, h, op] of [[320, 640], [393, 852], [430, 932, { colorScheme: 'dark' }], [1280, 900, { isMobile: false, hasTouch: false }]]) {

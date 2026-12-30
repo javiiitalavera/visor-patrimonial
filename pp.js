@@ -219,6 +219,29 @@
       return { ...p, lots: undefined, s, q, open, cost, value, by, gain: value - cost, gainPct: cost > 0 ? value / cost - 1 : null, total, totalPct: p.buys > 0 ? total / p.buys : null, irr: irr(open && value ? [...p.flows, [m.today, value]] : p.flows) };
     }).sort((a, b) => b.value - a.value);
   }
+  /** Lo que ha sumado o restado cada inversión en un año, en euros: valor final − inicial − lo aportado + dividendos.
+   *  Por cartera y valor; `cash` es lo anotado en las cuentas de efectivo (intereses, opciones, divisa…). Llega hasta el mes `ym`. */
+  function yearResult(m, y, ym = `${y}-12`) {
+    const k0 = m.months.indexOf(`${y - 1}-12`), k1 = m.months.indexOf(ym), end = `${ym}-31T99`, from = `${y}`, L = {}; let cash = 0;
+    const at = (f, s) => L[f + '|' + s] || (L[f + '|' + s] = { f, s, q0: 0, q1: 0, in: 0, div: 0 }), lastOf = {};
+    m.tx.forEach(t => {
+      if (t.d > end) return; const now = t.d >= from, move = (f, n, v) => { const o = at(f, t.s); if (!now) o.q0 += n; o.q1 += n; if (now) o.in += v; };
+      if (t.s === undefined) { if (now) cash += /^A_(INTEREST|FEES_REFUND|TAX_REFUND)$/.test(t.t) ? t.v : /^A_(INTEREST_CHARGE|FEES|TAXES)$/.test(t.t) ? -t.v : 0; return; }
+      switch (t.t) {
+        case 'BUY': case 'DELIVERY_INBOUND': move(t.f, t.q || 0, t.v); lastOf[t.s] = t.f; break;
+        case 'SELL': case 'DELIVERY_OUTBOUND': move(t.f, -(t.q || 0), -t.v); break;
+        case 'TRANSFER': move(t.f, t.q || 0, t.v); move(t.o, -(t.q || 0), -t.v); lastOf[t.s] = t.f; break;
+        default: if (now && lastOf[t.s] !== undefined) at(lastOf[t.s], t.s).div += /^A_(DIVIDENDS|FEES_REFUND|TAX_REFUND)$/.test(t.t) ? t.v : /^A_(FEES|TAXES)$/.test(t.t) ? -t.v : 0;
+      }
+    });
+    const G = {}, val = (s, q, p) => Math.abs(q) < 1e-7 ? 0 : p === null || p === undefined ? NaN : q * p;
+    for (const o of Object.values(L)) {
+      const S = m.sec[o.s], a = val(S, o.q0, k0 < 0 ? null : S.h[k0]), b = val(S, o.q1, k1 < 0 ? S.p : S.h[k1]), v = b - a - o.in + o.div;
+      if (a === 0 && b === 0 && !o.in && !o.div) continue; const g = G[o.f] || (G[o.f] = { f: o.f, v: 0, items: [], gaps: 0 });
+      if (isNaN(v)) { g.gaps++; continue; } g.v += v; g.items.push({ s: o.s, v });
+    }
+    return { groups: Object.values(G), cash };
+  }
   /** Valor de cada cartera a fin de mes, para compararlo con el Excel. */
   function portfolioValues(m, ym) {
     const k = m.months.indexOf(ym); if (k < 0) return null; const end = ym + '-31T99', q = {};
@@ -227,5 +250,5 @@
     const out = m.ports.map(() => 0); for (const id in q) { const [f, s] = id.split('|'); if (out[f] !== undefined && Math.abs(q[id]) > 1e-7) out[f] += q[id] * (m.sec[s].h[k] || 0); }
     return out;
   }
-  root.VisorPP = { detect, read, needs, fetchRates, compact, positions, portfolioValues };
+  root.VisorPP = { detect, read, needs, fetchRates, compact, positions, portfolioValues, yearResult };
 })(typeof window !== 'undefined' ? window : globalThis);

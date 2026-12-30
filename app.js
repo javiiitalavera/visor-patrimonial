@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.7 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.9 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -12,7 +12,7 @@
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   /** Ajustes guardados, sin los de funciones que ya no existen. */
   function tidy(o) { const n = { ...DEF }; for (const k in o || {}) if (k in DEF) n[k] = o[k]; if (n.view === 'analisis') n.view = 'posiciones'; return n; }
-  let set = tidy(read(LS_SET)), model = null, pp = null, D = null, X = null, charts = [], catYear = null;
+  let set = tidy(read(LS_SET)), model = null, pp = null, D = null, X = null, charts = [], catYear = null, sumYear = null;
   /* Sin código, datos y ajustes se guardan tal cual. Con código, todo va cifrado y fuera solo queda el aspecto. */
   let queue = Promise.resolve();
   const persist = () => queue = queue.then(async () => {
@@ -387,6 +387,25 @@
     $('#l-ports').innerHTML = legend([...(all ? [['ink', tag('Toda tu cartera', all)]] : []), ...P.map((p, i) => [cols[i], tag(p.n, p.l)]), ...refs.map(x => ['soft', tag(x.n, x.l)])]) + (says ? `<p class="small soft" style="margin-top:8px">${says}</p>` : '');
   }
 
+  /** Qué ha sumado y restado cada inversión en un año. El total es el de «Año a año»; lo que no explican las posiciones ni
+   *  lo anotado en el bróker (precios de cierre distintos en el Excel) va en Ajustes. Solo salen los años que casan bien. */
+  function sumYears() {
+    if (!pp) return []; deriveX(); if (X.Y && X.YD === D) return X.Y; X.YD = D;
+    return X.Y = D.yearsR.filter(a => a.r !== null && a.y > +pp.months[0].slice(0, 4)).map(a => {
+      const R = PP.yearResult(pp, a.y, D.SR.filter(s => s.y === a.y).at(-1).ym), G = R.groups.filter(g => g.items.length).map(g => ({ n: pp.ports[g.f] || 'Otras', v: g.v, items: g.items.sort((p, q) => q.v - p.v) }));
+      const adj = a.rent - C.sum(G.map(g => g.v)) - R.cash; if (Math.abs(R.cash) >= 1) G.push({ n: 'Saldo en bróker', v: R.cash, items: [] });
+      return { y: a.y, total: a.rent, adj, G: G.sort((p, q) => q.v - p.v), ok: G.some(g => g.items.length) && !R.groups.some(g => g.gaps) && Math.abs(adj) <= .01 * a.inv };
+    }).filter(a => a.ok).reverse();
+  }
+  function sumCard() {
+    const Y = sumYears(); if (!Y.length) return ''; const y = Y.find(a => a.y === sumYear) || Y[0], G = [...y.G, ...(Math.abs(y.adj) >= 5 ? [{ n: 'Ajustes', v: y.adj, items: [], soft: true }] : [])];
+    const neg = Math.max(0, ...G.map(g => -g.v)), T = neg + Math.max(0, ...G.map(g => g.v)) || 1, z = neg / T * 100, name = n => /^pp$/i.test(n) ? 'Planes de pensiones' : n.replace(/\bRV\b/, 'de renta variable').replace(/\bRF\b/, 'de renta fija');
+    const row = g => `<span class="nm">${esc(name(g.n))}</span><b class="${tone(g.v)}">${sgn(g.v)}</b><span class="ax" style="--z:${z}%"><i style="background:var(--${g.soft ? 'soft' : g.v < 0 ? 'Fijos' : 'blue'});left:${g.v < 0 ? z + g.v / T * 100 : z}%;width:${Math.abs(g.v) / T * 100}%"></i></span>`;
+    return `<section class="card wide"><div class="head mid"><h2>Qué ha sumado y restado</h2><select class="sel" data-in="sumYear" aria-label="Año">${Y.map(a => `<option ${a === y ? 'selected' : ''}>${a.y}</option>`).join('')}</select></div>
+      <p class="total ${tone(y.total)}">${sgn(y.total)}</p>
+      <ul class="rows sum">${G.map(g => g.items.length ? `<li><details><summary class="row">${row(g)}</summary><ul class="rows">${g.items.map(i => `<li><button class="row" data-pos="${i.s}"><span class="nm">${esc(nick(pp.sec[i.s]))}</span><b class="${tone(i.v)}">${sgn(i.v)}</b></button></li>`).join('')}</ul></details></li>` : `<li><div class="row">${row(g)}</div></li>`).join('')}</ul></section>`;
+  }
+
   /* ── Ingresos y gastos ── */
   function flujo() {
     const ys = D.years.filter(y => y.gasCat), y = ys.find(a => a.y === catYear) || ys.at(-1), prev = ys.find(a => a.y === y.y - 1);
@@ -428,6 +447,7 @@
       `<div class="wrap grid">
       ${rangeBar()}
       ${perfCard()}
+      ${sumCard()}
       <section class="card wide"><h2>Mes a mes</h2>
         <div class="scroll"><table class="heat"><thead><tr><th>Año</th><th>Total</th>${MES.map(m => `<th>${m.slice(0, 3)}</th>`).join('')}</tr></thead><tbody>
         ${ys.map(a => `<tr><td>${a.y}</td><td class="yr">${spct(a.r)}</td>${MES.map((_, i) => { const s = S.find(x => x.y === a.y && x.m === i + 1); return s ? `<td><button data-month="${s.ym}" style="${heat(s.r)}" aria-label="${mName(s)}: ${spct(s.r)}">${minus(N1.format(s.r * 100))}</button></td>` : '<td></td>'; }).join('')}</tr>`).join('')}</tbody></table></div></section>
@@ -814,7 +834,8 @@
     if (d.nav === 'y') { const R = D.S3.filter(s => s.y === +t.value), m = +$('#sheet-nav [data-nav=m]').value.slice(5); openMonth((R.find(s => s.m === m) || (m < R[0].m ? R[0] : R.at(-1))).ym); return; }
     if (d.bio !== undefined) { const on = t.checked; (on ? bioOn() : Promise.resolve(K.dropBio())).then(() => { t.checked = K.bio; }); return; }
     if (d.in) {
-      if (d.in === 'anBench' || d.in === 'group' || d.in === 'sort') set[d.in] = t.value;
+      if (d.in === 'sumYear') sumYear = +t.value;
+      else if (d.in === 'anBench' || d.in === 'group' || d.in === 'sort') set[d.in] = t.value;
       else if (d.in === 'from' || d.in === 'to') { const R = ranged(); set.from = R[0].ym; set.to = R.at(-1).ym; set[d.in] = t.value; }
       else { const v = parseFloat(t.value), max = +t.max || Infinity; if (isNaN(v)) { if (d.in === 'save' || d.in === 'goal') set[d.in] = null; } else set[d.in] = Math.max(0, Math.min(max, v)); if (d.in === 'goal' && !set.goal) set.goal = null; }
     } else if (d.pmap) set.ppMap[d.pmap] = t.value;
