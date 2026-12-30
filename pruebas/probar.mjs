@@ -34,6 +34,14 @@ const P = globalThis.VisorParser, C = globalThis.VisorCalc, lee = g => P.parseWo
   const Z = C.yearly({ inv: 1000, cash: 0, monthly: 0, real: .04, years: 20, from: { y: 2027, m: 3 }, done: { aho: 30, rent: 5 } }); ok('a mitad de año cuenta lo ya hecho y acaba en diciembre', Z[0].y === 2027 && Z[0].aho === 30 && Math.abs(Z[0].rent - 5 - (1000 * 1.04 ** .75 - 1000)) < 1e-6 && Math.abs(Z[1].total / Z[0].total - 1.04) < 1e-9, JSON.stringify(Z.slice(0, 2)));
 }
 
+/* Rentabilidad de cada cartera y posiciones sin precio */
+{
+  require('../analisis.js'); const A = globalThis.VisorAnalisis, m = { base: 'EUR', today: '2026-02-10', months: ['2025-12', '2026-01'], ports: ['A', 'B'], sec: [{ h: [10, 11], p: 11 }], tx: [{ d: '2025-12-03', t: 'BUY', s: 0, f: 0, q: 100, v: 1000 }, { d: '2026-01-02', t: 'BUY', s: 0, f: 1, q: 10, v: 100 }, { d: '2026-01-20', t: 'A_DIVIDENDS', s: 0, v: 30 }] };
+  const B = A.build(m), b = A.series(B, f => f === '1').r; ok('el primer mes de una cartera no se duplica', Math.abs(b[1] - .1) < 1e-9, b.join(' '));
+  const g = globalThis.VisorPP.yearResult(m, 2026, '2026-01').groups, d = f => g.find(x => x.f === f).items[0].v; ok('el dividendo va a la cartera que más títulos tiene', d(0) === 130 && d(1) === 10, `${d(0)} ${d(1)}`);
+  const q = globalThis.VisorPP.positions({ ...m, sec: [{ h: [null, null], p: null }] })[0]; ok('sin precio no hay ganancia ni pérdida', q.gain === null && q.total === null && q.done === 30, JSON.stringify(q));
+}
+
 /* 2. La app en el navegador */
 let pw = null; for (const r of [process.env.PLAYWRIGHT, 'playwright']) if (r && !pw) try { pw = require(r); } catch {}
 if (!pw) console.log('--  Sin Playwright: no se prueban las pantallas.');
@@ -85,6 +93,25 @@ else {
       await p.click('#sheet-nav [data-nav=prev]'); ok('la flecha va al mes anterior', await p.textContent('#sheet-title') === 'Noviembre de 2025', await p.textContent('#sheet-title'));
     }
     await p.context().close();
+  }
+  { // Enero sin saldos en el Excel: lo comprado sale del colchón, y una cartera vendida entera no se arrastra
+    const ene = { acciones: '2027-01-05', fondos: '2027-01-05' }, exc = { guardado: '2026-12-31' }, V = Math.round(X.acciones.valor()), col = async p => n((await p.locator('.card', { hasText: 'Colchón' }).locator('p b').innerText()));
+    const a = await abre('2027-01-05T12:00:00', exc, ene), c0 = await col(a), p0 = n(await tx(a, '#h-val')); await a.context().close();
+    const b = await abre('2027-01-05T12:00:00', exc, { ...ene, mas: [[1, 'BUY', '2027-01-04', 20, 1000]] }), c1 = await col(b); ok('lo que inviertes sale del colchón', c0 - c1 === 1000, `${c0} ${c1}`); await b.context().close();
+    const v = await abre('2027-01-05T12:00:00', exc, { ...ene, mas: [[3, 'SELL', '2027-01-04', X.acciones.titulos, V]] }), p1 = n(await tx(v, '#h-val')); ok('vender una cartera entera no cambia el patrimonio', Math.abs(p1 - p0) <= 2, `${p0} ${p1}`);
+    await v.click('.nav [data-tab=cartera]'); await v.click('[data-v=resumen]'); const f = v.locator('[data-asset="Acciones IB (RV)"] b'); ok('ni deja su valor antiguo', !await f.count() || n(await f.innerText()) === 0, await f.count() && await f.innerText()); ok('venta: sin errores', !v.fallos.length, v.fallos.join('; ')); await v.context().close();
+  }
+  { // Una posición sin precio no es una pérdida del 100 %
+    const p = await abre('2026-12-28T12:00:00', {}, { sinPrecio: 3 }); await p.click('.nav [data-tab=cartera]'); await p.click('[data-v=posiciones]'); const t = await p.innerText('main');
+    ok('sin precio no sale como pérdida', !/−100/.test(t) && await p.locator('[data-pos]', { hasText: 'Empresa inventada' }).count() === 1, t.slice(0, 300)); await p.locator('[data-pos]', { hasText: 'Empresa inventada' }).click(); ok('sin precio, la ficha se abre', !p.fallos.length && !/−100|NaN/.test(await p.innerText('dialog')), p.fallos.join('; ')); await p.context().close();
+  }
+  { const p = await abre('2026-12-28T12:00:00', {}, { solo: true, mas: [[0, 'BUY', '2026-12-10', 5, 500]] }); for (const t of ['cartera', 'rentab', 'futuro']) { await p.click(`.nav [data-tab=${t}]`); await p.waitForTimeout(300); } ok('un archivo que empieza este mes no rompe nada', !p.fallos.length, p.fallos.join('; ')); await p.context().close(); }
+  { const p = await abre('2026-12-28T12:00:00', { guardado: '2026-12-26' }, {}); await p.click('.nav [data-tab=rentab]'); ok('lo que ganas y lo que gastas, en los mismos meses', (t => n(t.split('frente a').at(-1).split('€')[0]) === lee('2026-12-28').months.filter(x => x.ym >= '2026-01' && x.ym <= '2026-12').reduce((q, x) => q + x.gas, 0))(await p.locator('.card', { hasText: 'frente a lo que gastas' }).locator('p').innerText())); await p.context().close(); }
+  { // Si el móvil no puede guardar, la sincronización no se da por hecha
+    const p = await abre('2026-12-28T12:00:00', { guardado: '2026-12-26' }, {}), B = Buffer.from(X.excel({ guardado: '2026-12-27' })).toString('base64'), clave = 'a'.repeat(64);
+    await p.evaluate(([b, k]) => { const s = window.VisorSync, u = Uint8Array.from(atob(b), c => c.charCodeAt(0)); s.pull = async f => { if (f === 'pp') return null; return { name: 'Cuentas.xlsx', bytes: u, tag: 'nuevo' }; }; const g = Storage.prototype.setItem; window.lleno = true; Storage.prototype.setItem = function (c, v) { if (window.lleno && v.length > 3000) throw new Error('lleno'); return g.call(this, c, v); }; }, [B, clave]);
+    await p.click('[data-act=settings]'); await p.locator('dialog button', { hasText: 'Datos' }).first().click(); await p.fill('#sync-key', clave); await p.click('#sync-form button'); await p.waitForTimeout(1500);
+    const g = await p.evaluate(() => JSON.stringify(localStorage)); ok('si no cabe, no lo da por sincronizado', !/nuevo\\*"/.test(g) && !/\\*"at\\*":\d/.test(g.slice(g.indexOf('sync'))), g.slice(g.indexOf('sync'), g.indexOf('sync') + 200)); ok('y lo dice', /no ha podido guardar/.test(await p.innerText('body')), ''); await p.context().close();
   }
   await br.close(); srv.close();
 }

@@ -19,18 +19,21 @@ export const valor = (i, k) => titulos(i, k) * precio(i, k);
 /** Lo que vale todo en PP en diciembre de 2026 si el último precio sube un poco respecto a fin de mes. */
 export const EXTRA = 1.01;
 export const ppDiciembre = () => INV.map((_, i) => valor(i, 23) * EXTRA).reduce((a, b) => a + b);
+export const acciones = { titulos: INV[3][5], valor: () => valor(3, 23) * EXTRA };
 export const OTROS = { cuentas: 11730, coche: 9370, broker: 1000 };
 
-export function pp({ acciones = '2026-12-28', fondos = '2026-12-24' } = {}) {
+/** `mas`: operaciones añadidas, [inversión, tipo, fecha, títulos, euros]. `sinPrecio`: inversión que se queda sin cotización. `solo`: solo las de `mas`. */
+export function pp({ acciones = '2026-12-28', fondos = '2026-12-24', mas = [], sinPrecio = -1, solo = false } = {}) {
   const c = v => Math.round(v * 100), p8 = v => Math.round(v * 1e8);
   const secs = INV.map((s, i) => {
     const P = [['2024-12-31', s[3]], ...MESES.slice(0, 23).map(([y, m], k) => [finDeMes(y, m), precio(i, k)])];
     P.push([i === 3 ? acciones : fondos, precio(i, 23) * EXTRA]);
-    return `<security><uuid>s${i}</uuid><name>${s[2]}</name><currencyCode>EUR</currencyCode><isin>XX000000000${i}</isin><prices>${P.map(([d, v]) => `<price t="${d}" v="${p8(v)}"/>`).join('')}</prices><attributes><map/></attributes><events/><isRetired>false</isRetired></security>`;
+    return `<security><uuid>s${i}</uuid><name>${s[2]}</name><currencyCode>EUR</currencyCode><isin>XX000000000${i}</isin><prices>${(i === sinPrecio ? [] : P).map(([d, v]) => `<price t="${d}" v="${p8(v)}"/>`).join('')}</prices><attributes><map/></attributes><events/><isRetired>false</isRetired></security>`;
   });
   const ops = INV.map((s, i) => {
     const T = [['2024-12-31', s[5], s[5] * s[3]]]; if (s[6]) for (let k = 1; k < 24; k++) T.push([`${MESES[k][0]}-${dos(MESES[k][1])}-05`, s[6] / precio(i, k), s[6]]);
-    return T.map(([d, q, v], n) => `<portfolio-transaction><uuid>t${i}-${n}</uuid><date>${d}T00:00</date><currencyCode>EUR</currencyCode><amount>${c(v)}</amount><security reference="../../../../../securities/security${i ? `[${i + 1}]` : ''}"/><shares>${p8(q)}</shares><units/><type>BUY</type></portfolio-transaction>`).join('');
+    if (solo) T.length = 0; mas.filter(o => o[0] === i).forEach(o => T.push([o[2], o[3], o[4], o[1]]));
+    return T.map(([d, q, v, tipo = 'BUY'], n) => `<portfolio-transaction><uuid>t${i}-${n}</uuid><date>${d}T00:00</date><currencyCode>EUR</currencyCode><amount>${c(v)}</amount><security reference="../../../../../securities/security${i ? `[${i + 1}]` : ''}"/><shares>${p8(q)}</shares><units/><type>${tipo}</type></portfolio-transaction>`).join('');
   });
   return `<client><version>70</version><baseCurrency>EUR</baseCurrency><securities>${secs.join('')}</securities><watchlists/>
 <accounts><account><uuid>a0</uuid><name>Efectivo</name><currencyCode>EUR</currencyCode><isRetired>false</isRetired><transactions/></account></accounts>

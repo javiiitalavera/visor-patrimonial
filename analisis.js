@@ -35,11 +35,11 @@
     return { m, M, grid, T, px, est, Q, F, div };
   }
 
-  /** Rentabilidad mensual de un conjunto (Dietz: el dinero del mes entra a mitad de mes). */
+  /** Rentabilidad mensual de un conjunto (Dietz: el dinero del mes entra a mitad de mes; en el primero, cuenta todo lo que se puso). */
   function series(B, pick) {
     const V = Array(B.M + 1).fill(0), E = V.slice(), F = V.slice();
     for (const id in B.Q) { const [f, s] = id.split('|'); if (!pick(f, +s)) continue; for (let k = 0; k <= B.M; k++) { const v = B.Q[id][k] * (B.px[s][k] || 0); V[k] += v; if (B.est[s][k]) E[k] += v; F[k] += (B.F[id] ? B.F[id][k] : 0) - (B.div[id] ? B.div[id][k] : 0); } }
-    const r = V.map((v, k) => { const p = k ? V[k - 1] : 0, base = p + F[k] / 2; return base > 1 && (p > 0 || F[k] > 0) ? (v - p - F[k]) / base : null; });
+    const r = V.map((v, k) => { const p = k ? V[k - 1] : 0, base = p > 0 ? p + F[k] / 2 : F[k]; return base > 1 && (p > 0 || F[k] > 0) ? (v - p - F[k]) / base : null; });
     return { V, F, r, E };
   }
   const benchReturns = (B, i) => B.px[i].map((v, k) => k && v !== null && B.px[i][k - 1] !== null && !B.est[i][k - 1] ? v / B.px[i][k - 1] - 1 : null);

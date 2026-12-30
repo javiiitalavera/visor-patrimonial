@@ -215,8 +215,8 @@
     return P.filter(p => p.tx.length && !m.sec[p.i].idx).map(p => {
       const s = m.sec[p.i], q = p.lots.reduce((a, l) => a + l.q, 0), open = q > 1e-7, cost = p.lots.reduce((a, l) => a + l.c, 0), value = open ? q * (s.p || 0) : 0, by = {};
       p.lots.forEach(l => { if (l.q > 1e-7) by[l.f] = (by[l.f] || 0) + l.q * (s.p || 0); });
-      const total = value + p.sells + p.divNet + p.other - p.buys;
-      return { ...p, lots: undefined, s, q, open, cost, value, by, gain: value - cost, gainPct: cost > 0 ? value / cost - 1 : null, total, totalPct: p.buys > 0 ? total / p.buys : null, irr: irr(open && value ? [...p.flows, [m.today, value]] : p.flows) };
+      const done = p.sells + p.divNet + p.other - p.buys + cost, known = !open || !!s.p, gain = known ? value - cost : null, total = known ? gain + done : null; // sin precio no hay ganancia ni pérdida que calcular
+      return { ...p, lots: undefined, s, q, open, cost, value, by, gain, gainPct: known && cost > 0 ? value / cost - 1 : null, total, done, totalPct: known && p.buys > 0 ? total / p.buys : null, irr: known ? irr(open && value ? [...p.flows, [m.today, value]] : p.flows) : null };
     }).sort((a, b) => b.value - a.value);
   }
   /** Lo que ha sumado o restado cada inversión en un año, en euros: valor final − inicial − lo aportado + dividendos.
@@ -231,7 +231,7 @@
         case 'BUY': case 'DELIVERY_INBOUND': move(t.f, t.q || 0, t.v); lastOf[t.s] = t.f; break;
         case 'SELL': case 'DELIVERY_OUTBOUND': move(t.f, -(t.q || 0), -t.v); break;
         case 'TRANSFER': move(t.f, t.q || 0, t.v); move(t.o, -(t.q || 0), -t.v); lastOf[t.s] = t.f; break;
-        default: if (now && lastOf[t.s] !== undefined) at(lastOf[t.s], t.s).div += /^A_(DIVIDENDS|FEES_REFUND|TAX_REFUND)$/.test(t.t) ? t.v : /^A_(FEES|TAXES)$/.test(t.t) ? -t.v : 0;
+        default: if (now && lastOf[t.s] !== undefined) (Object.values(L).filter(o => o.s === t.s && o.q1 > 1e-7).sort((a, b) => b.q1 - a.q1)[0] || at(lastOf[t.s], t.s)).div += /^A_(DIVIDENDS|FEES_REFUND|TAX_REFUND)$/.test(t.t) ? t.v : /^A_(FEES|TAXES)$/.test(t.t) ? -t.v : 0;
       }
     });
     const G = {}, val = (s, q, p) => Math.abs(q) < 1e-7 ? 0 : p === null || p === undefined ? NaN : q * p;

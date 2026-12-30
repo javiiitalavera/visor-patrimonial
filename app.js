@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.10 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.11 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -70,21 +70,21 @@
     const live = []; for (const m of S3.slice(S.length)) { if (!m.live) break; live.push(m); }
     const SR = live.length ? C.series([...closed, ...live], model, set.map) : S, now = new Date(), part = SR.at(-1).ym === ymToday() ? now.getDate() / new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() : 1;
     items.items.forEach(i => { i.id = [i.ym, i.t, Math.round(i.d.a[1]), Math.round(i.d.b[1])].join('|'); });
-    return { SR, part, yearsR: C.byYear(SR, model), issues: C.check(model), S, L, S2, H, S3, N, goal12, goal36, open, cur, l12, k, gas12, aho12, ing12, inv, cash, fin, goal, monthly, real, vol: C.vol(S), years: C.byYear(S, model), liquid: (acc.length ? C.sum(acc.map(a => a[1])) : N.assets.Cuentas || 0) - noLiq, noLiq,
+    return { SR, part, yearsR: C.byYear(SR, model), issues: C.check(model), S, L, S2, H, S3, N, goal12, goal36, open, cur, l12, k, gas12, aho12, ing12, inv, cash, fin, goal, monthly, real, vol: C.vol(S), years: C.byYear(S, model), liquid: (acc.length ? C.sum(acc.map(a => a[1])) - (N.spent || 0) : N.assets.Cuentas || 0) - noLiq, noLiq,
       rent12: C.sum(l12.map(s => s.rent)), r12: C.twr(l12), rev: items };
   }
 
   /** Lo que vale cada fila del Excel según Portfolio Performance: con el último precio si es de ese mes, o a fin de mes si ya pasó. */
   function ppRows(ym, names) {
     const on = X.pos.filter(p => p.open), last = on.reduce((a, p) => p.s.pd > a ? p.s.pd : a, ''), live = last.slice(0, 7) === ym, v = live ? pp.ports.map((_, f) => C.sum(on.map(p => p.by[f] || 0))) : last > ym + '-31' ? PP.portfolioValues(pp, ym) : null; if (!v) return null;
-    const rows = {}, net = {}, bad = new Set();
+    const rows = {}, net = {}, bad = new Set(), sold = new Set(), was = PP.portfolioValues(pp, addYm(ym, -1)) || [];
     pp.ports.forEach((n, f) => {
       const k = excelRow(n, names); if (!k || !names.includes(k)) return;
       if (on.some(p => !p.value && p.tx.some(t => t.f === f))) bad.add(k); // sin precio o sin cambio de divisa: mejor lo del Excel
-      if (Math.abs(v[f]) >= 1) rows[k] = (rows[k] || 0) + v[f];
+      if (Math.abs(v[f]) >= 1) rows[k] = (rows[k] || 0) + v[f]; else if (was[f] >= 1) sold.add(k);
       net[k] = (net[k] || 0) + C.sum(pp.tx.filter(t => t.f === f && t.d.slice(0, 7) === ym && (t.t === 'BUY' || t.t === 'SELL')).map(t => t.t === 'BUY' ? t.v : -t.v));
     });
-    bad.forEach(k => delete rows[k]); return Object.keys(rows).length ? { rows, net } : null;
+    bad.forEach(k => { delete rows[k]; delete net[k]; sold.delete(k); }); return Object.keys(rows).length ? { rows, net, sold } : null;
   }
   /** Mientras un mes no está cerrado, las filas que salen de Portfolio Performance usan sus valores, no los del Excel. Al anotar
    *  «Rentab inv» manda otra vez el Excel. Si el mes en curso aún no tiene saldos, los demás siguen como el mes anterior. */
@@ -98,11 +98,12 @@
       let n = put(m, q.rows); n.live = true; n.rent = null; // la fórmula del Excel se calculó con sus saldos, no con estos
      
       if (now && !full(n, prev)) {
-        const kept = Object.keys(prev.assets).filter(k => prev.assets[k] && !n.assets[k]), o = {}; kept.forEach(k => { o[k] = prev.assets[k]; });
+        // Lo vendido entero no se arrastra.
+        const kept = Object.keys(prev.assets).filter(k => prev.assets[k] && !n.assets[k] && !q.sold.has(k)), o = {}; kept.forEach(k => { o[k] = prev.assets[k]; });
         // Lo comprado este mes ya ha salido de donde estaba el dinero: del bróker, las acciones; de las cuentas, lo demás.
-        const cash = kept.find(k => C.classOf(k, set.map) === 'Cash'), brk = kept.find(k => C.classOf(k, set.map) === 'Broker'), stock = k => /accion/.test(window.VisorParser.norm(k)), net = f => C.sum(Object.keys(q.rows).filter(f).map(k => q.net[k] || 0));
+        const cash = kept.find(k => C.classOf(k, set.map) === 'Cash'), brk = kept.find(k => C.classOf(k, set.map) === 'Broker'), stock = k => /accion/.test(window.VisorParser.norm(k)), net = f => C.sum(Object.keys(q.net).filter(f).map(k => q.net[k] || 0));
         if (brk) { o[brk] -= net(stock); n.bonds = prev.bonds; } if (cash) { o[cash] -= net(k => !stock(k)); n.flow = net(k => !stock(k)); }
-        if (!C.sum(Object.values(n.accts))) n.accts = prev.accts;
+        if (!C.sum(Object.values(n.accts))) { n.accts = prev.accts; if (cash) n.spent = (prev.spent || 0) + net(k => !stock(k)); }
         n = put(n, o);
       }
       out[i] = prev = n;
@@ -296,7 +297,7 @@
     return A.find(a => k(a) === n) || (/broker|interactive|accion|\bib\b|ibkr/.test(window.VisorParser.norm(name)) ? A.find(a => /accion/.test(k(a))) : '') || '';
   }
   function groups(pos) {
-    const T = pos.reduce((a, p) => a + p.value, 0), G = new Map(), put = (n, p, v) => { if (v < .005) return; const g = G.get(n) || { n, v: 0, cost: 0, items: [] }; g.v += v; g.cost += p.cost * (p.value ? v / p.value : 0); g.items.push({ p, v }); G.set(n, g); };
+    const T = pos.reduce((a, p) => a + p.value, 0), G = new Map(), put = (n, p, v) => { if (v < .005 && p.s.p) return; const g = G.get(n) || { n, v: 0, cost: 0, items: [] }; g.v += v; g.cost += p.cost * (p.value ? v / p.value : 0); g.items.push({ p, v }); G.set(n, g); };
     const t = pp.tax.find(x => 't:' + x.n === set.group);
     if (set.group === 'cartera') pos.forEach(p => Object.entries(p.by).forEach(([f, v]) => put(pp.ports[f] || 'Sin cartera', p, v)));
     else if (t) {
@@ -314,11 +315,11 @@
         <ol class="steps"><li>En el Mac, guarda tu archivo de Portfolio Performance en iCloud Drive.</li><li>Pulsa el botón y elígelo. Vale en .xml y en .portfolio, también con contraseña.</li><li>Cuando lo cambies en el Mac, vuelve a elegirlo aquí.</li></ol>
         <button class="btn" data-act="load">Elegir archivo</button>
         <p class="small soft" style="margin-top:14px">Se lee en este dispositivo. De internet solo descarga el cambio de divisas.</p></section></div>`;
-    deriveX(); const all = X.pos, open = all.filter(p => p.open), gone = all.filter(p => !p.open).sort((a, b) => b.total - a.total), { L, T } = groups(open), cost = C.sum(open.map(p => p.cost)), y0 = pp.today.slice(0, 4);
+    deriveX(); const all = X.pos, open = all.filter(p => p.open), gone = all.filter(p => !p.open).sort((a, b) => b.total - a.total), { L, T } = groups(open), cost = C.sum(open.filter(p => p.s.p).map(p => p.cost)), y0 = pp.today.slice(0, 4);
     const from = `${+y0 - 1}${pp.today.slice(4)}`, div12 = C.sum(pp.tx.filter(t => t.t === 'A_DIVIDENDS' && t.d > from).map(t => t.v + (t.x || 0))), noPx = open.filter(p => !p.value);
     const noFx = pp.missing.filter(c => pp.sec.some(s => !s.idx && s.cur === c) || pp.accts.some(a => a.cur === c)); // los valores que solo sigues no cuentan
-    const row = ({ p, v }) => { const g = p.gain * (p.value ? v / p.value : 0); return `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(nick(p.s))}</span><b>${eur(v)}</b><small>${pct(v / T)} del total</small><small><span class="${tone(g)}">${sgn(g)}</span>, ${set.sort === 'irr' ? (p.irr === null ? 'TIR —' : 'TIR ' + spct(p.irr)) : spct(p.gainPct)}</small></button></li>`; };
-    return plainHero('Cartera', day(lastPrice() || pp.today), stat('Valor', eur(T), open.length + ' posiciones') + stat('Ganancia latente', sgn(T - cost), spct(cost ? T / cost - 1 : null)) + stat('Dividendos', eur(div12), 'brutos, 12 meses') + stat('Ya realizado', sgn(C.sum(all.map(p => p.total)) - (T - cost)), 'con dividendos')) +
+    const row = ({ p, v }) => { if (!p.s.p) return `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(nick(p.s))}</span><b>—</b><small>Sin precio</small></button></li>`; const g = p.gain * (p.value ? v / p.value : 0); return `<li><button class="row" data-pos="${p.i}"><span class="nm">${esc(nick(p.s))}</span><b>${eur(v)}</b><small>${pct(v / T)} del total</small><small><span class="${tone(g)}">${sgn(g)}</span>, ${set.sort === 'irr' ? (p.irr === null ? 'TIR —' : 'TIR ' + spct(p.irr)) : spct(p.gainPct)}</small></button></li>`; };
+    return plainHero('Cartera', day(lastPrice() || pp.today), stat('Valor', eur(T), open.length + ' posiciones') + stat('Ganancia latente', sgn(T - cost), spct(cost ? T / cost - 1 : null)) + stat('Dividendos', eur(div12), 'brutos, 12 meses') + stat('Ya realizado', sgn(C.sum(all.map(p => p.done))), 'con dividendos')) +
       `<div class="wrap grid">${viewBar()}
       ${noPx.length || noFx.length ? `<div class="notice wide" style="display:block">${[noPx.length ? `Sin precio: ${noPx.map(p => esc(p.s.n)).join(', ')}.` : '', noFx.length ? `Sin cambio de divisa: ${noFx.map(esc).join(', ')}.` : ''].filter(Boolean).join(' ')}</div>` : ''}
       <section class="card"><h2>Tus posiciones</h2>
@@ -333,8 +334,8 @@
     const p = deriveX().pos.find(x => x.i === i); if (!p) return; const s = p.s, T = C.sum(X.pos.map(x => x.value)), avg = p.q > 0 ? p.cost / p.q : null;
     const list = [...p.tx].reverse(), li = t => `<li><div class="row"><span>${TIPO[t.t] || t.t}</span><b>${eur(t.v)}</b><small>${day(t.d)}</small><small>${t.q && !t.t.startsWith('A_') ? (set.hide ? '••' : num(t.q)) + ' títulos' : ''}</small></div></li>`;
     openSheet(s.n, `<p class="small soft">${[s.isin, s.tic, s.cur && s.cur !== pp.base ? 'Cotiza en ' + s.cur : ''].filter(Boolean).map(esc).join(', ')}</p>
-      <dl class="stats">${p.open ? stat('Valor', eur(p.value), pct(p.value / T) + ' de la cartera') + stat('Ganancia latente', `<span class="${tone(p.gain)}">${sgn(p.gain)}</span>`, spct(p.gainPct)) : ''}
-        ${stat('Resultado total', `<span class="${tone(p.total)}">${sgn(p.total)}</span>`, 'con ventas y dividendos')}${stat('Rentabilidad anual', p.irr === null ? '—' : spct(p.irr), 'TIR')}
+      <dl class="stats">${p.open ? (s.p ? stat('Valor', eur(p.value), pct(p.value / T) + ' de la cartera') + stat('Ganancia latente', `<span class="${tone(p.gain)}">${sgn(p.gain)}</span>`, spct(p.gainPct)) : stat('Valor', '—', 'sin precio')) : ''}
+        ${p.total === null ? '' : stat('Resultado total', `<span class="${tone(p.total)}">${sgn(p.total)}</span>`, 'con ventas y dividendos')}${stat('Rentabilidad anual', p.irr === null ? '—' : spct(p.irr), 'TIR')}
         ${p.open ? stat('Títulos', set.hide ? '••' : num(p.q), avg !== null ? `a ${set.hide ? '••' : num(avg, 2)} € de media` : '') + stat('Precio', s.pc === null ? '—' : num(s.pc, 2) + ' ' + esc(s.cur || ''), s.pd ? day(s.pd) : '') : ''}
         ${p.div ? stat('Dividendos', eur(p.div), 'brutos, en total') : ''}${p.fee ? stat('Comisiones', eur(p.fee), 'anotadas') : ''}</dl>
       <div class="chart"><canvas id="c-pos" role="img" aria-label="Precio y operaciones"></canvas></div>${legend([['blue', 'Precio en euros'], ['RF', 'Compras'], ['Fijos', 'Ventas']])}
@@ -390,7 +391,7 @@
   /** Qué ha sumado y restado cada inversión en un año. El total es el de «Año a año»; lo que no explican las posiciones ni
    *  lo anotado en el bróker (precios de cierre distintos en el Excel) va en Ajustes. Solo salen los años que casan bien. */
   function sumYears() {
-    if (!pp) return []; deriveX(); if (X.Y && X.YD === D) return X.Y; X.YD = D;
+    if (!pp || !pp.months.length) return []; deriveX(); if (X.Y && X.YD === D) return X.Y; X.YD = D;
     return X.Y = D.yearsR.filter(a => a.r !== null && a.y > +pp.months[0].slice(0, 4)).map(a => {
       const R = PP.yearResult(pp, a.y, D.SR.filter(s => s.y === a.y).at(-1).ym), G = R.groups.filter(g => g.items.length).map(g => ({ n: pp.ports[g.f] || 'Otras', v: g.v, items: g.items.sort((p, q) => q.v - p.v) }));
       const adj = a.rent - C.sum(G.map(g => g.v)) - R.cash; if (Math.abs(R.cash) >= 1) G.push({ n: 'Saldo en bróker', v: R.cash, items: [] });
@@ -440,9 +441,9 @@
     const L = lum(A.map((x, i) => x * k + B[i] * (1 - k))); return (L + .05) / .061 >= 4.6 ? '#0D1B33' : 1.05 / (L + .05) > (L + .05) / .05 ? '#fff' : '#000';
   }
   function rentab() {
-    const S = D.SR, n = S.length - 1 + D.part, t = C.twr(S), an = C.annualize(t, n), t0 = C.irr(S), tir = t0 === null ? null : Math.pow(1 + t0, S.length / n) - 1, y = D.yearsR.at(-1), rent12 = C.sum(S.slice(-12).map(s => s.rent)), last = S.at(-1), dd = S.reduce((a, b) => b.dd < a.dd ? b : a), ys = D.yearsR.filter(a => a.r !== null).reverse();
+    const S = D.SR, n = S.length - 1 + D.part, t = C.twr(S), an = C.annualize(t, n), t0 = C.irr(S), tir = t0 === null ? null : Math.pow(1 + t0, S.length / n) - 1, y = D.yearsR.at(-1), last = S.at(-1), dd = S.reduce((a, b) => b.dd < a.dd ? b : a), ys = D.yearsR.filter(a => a.r !== null).reverse();
     const mx = .08, heat = r => { const a = Math.min(1, Math.abs(r) / mx), c = r >= 0 ? '--blue' : '--Fijos'; return `background:color-mix(in srgb,var(${c}) ${Math.round(8 + a * 80)}%,var(--card));color:${ink(c, .08 + a * .8)}`; };
-    const cov = rent12 / D.gas12;
+    const y12 = S.slice(-12), rent12 = C.sum(y12.map(s => s.rent)), gas12 = C.sum(y12.map(s => s.gas)), cov = rent12 / gas12; // los dos, en los mismos meses
     return plainHero('Rentabilidad', `Hasta ${mName(last)}`, stat('Rentabilidad anual', spct(an), `media desde ${S[0].y}`) + stat('TIR anual', tir === null ? '—' : spct(tir), 'con aportaciones') + stat(`En ${y.y}`, spct(y.r), sgn(y.rent)) + stat('Mayor caída', pct(dd.dd), mShort(dd.ym))) +
       `<div class="wrap grid">
       ${rangeBar()}
@@ -453,7 +454,7 @@
         ${ys.map(a => `<tr><td>${a.y}</td><td class="yr">${spct(a.r)}</td>${MES.map((_, i) => { const s = S.find(x => x.y === a.y && x.m === i + 1); return s ? `<td><button data-month="${s.ym}" style="${heat(s.r)}" aria-label="${mName(s)}: ${spct(s.r)}">${minus(N1.format(s.r * 100))}</button></td>` : '<td></td>'; }).join('')}</tr>`).join('')}</tbody></table></div></section>
       <section class="card"><h2>Caídas desde máximos</h2><div class="chart"><canvas id="c-dd" role="img" aria-label="Caídas desde máximos"></canvas></div></section>
       <section class="card"><div class="head"><h2>Lo que gana tu cartera frente a lo que gastas</h2><b>${pct(cov, 0)}</b></div><div class="track"><i style="width:${Math.max(0, Math.min(1, cov)) * 100}%"></i></div>
-        <p>${sgn(rent12)} frente a ${eur(D.gas12)}, en 12 meses</p></section></div>`;
+        <p>${sgn(rent12)} frente a ${eur(gas12)}, en 12 meses</p></section></div>`;
   }
   function rentabCharts() {
     perfChart(); const R = ranged();
@@ -473,14 +474,14 @@
     const fld = (t, k, v, u, step, x = '') => `<label class="f">${t}<span class="in">${u === '€' ? money(k, v, step, x) : `<input type="number" inputmode="decimal" min="0" step="${step}" data-in="${k}" value="${v}" ${x}>`}${u}</span></label>`, plan = C.sum(Object.keys(L.assets).filter(k => /^pp\b|pension/i.test(k)).map(k => L.assets[k]));
     return plainHero('Futuro', asOf(), stat('Objetivo', eur(D.goal), pct(D.fin / D.goal, 0) + ' conseguido') + stat('Fecha estimada', mc.median === 0 ? 'Conseguido' : w ? 'Hacia ' + w.y : 'Más de 20 años', mc.median > 0 ? '50 % de probabilidad' : '') + stat('Tienes ahora', eur(D.fin), 'sin vehículos') + stat('Cubre', N1.format(D.fin / (D.gas12 / D.k * 12)) + ' años', 'de tu gasto actual')) +
       `<div class="wrap grid">
-      <section class="card"><h2>Tus supuestos</h2><div class="fields">${fld('Rentabilidad anual', 'ret', set.ret, '%', .5, 'max="20"')}${fld('Inflación', 'infl', set.infl, '%', .5, 'max="15"')}${fld('Ahorro al mes', 'save', D.monthly, '€', 100)}${fld('Objetivo', 'goal', D.goal, '€', 10000)}</div>
+      <section class="card wide"><h2>Tus supuestos</h2><div class="fields">${fld('Rentabilidad anual', 'ret', set.ret, '%', .5, 'max="20"')}${fld('Inflación', 'infl', set.infl, '%', .5, 'max="15"')}${fld('Ahorro al mes', 'save', D.monthly, '€', 100)}${fld('Objetivo', 'goal', D.goal, '€', 10000)}</div>
         <p class="small soft" style="margin-top:12px">Regla del 4 %: ${eur(D.goal12)} con tu gasto del último año, ${eur(D.goal36)} con el de tres.</p>
         ${set.save !== null ? '<button class="link" data-act="auto">Usar mi ahorro medio</button>' : ''}</section>
-      <section class="card"><h2>Probabilidad de tener tu objetivo</h2><ul class="rows">${[5, 10, 15, 20].map(n => `<li><div class="row"><span>En ${n} años <span class="soft">(${L.y + n})</span></span><b>${pct(mc.prob[n * 12], 0)}</b><span class="track"><i style="width:${mc.prob[n * 12] * 100}%"></i></span></div></li>`).join('')}</ul></section>
       <section class="card wide"><h2>Cómo puede evolucionar en 20 años</h2><p class="small soft">En euros de hoy, antes de impuestos${plan > 0 ? '. Incluye tu plan de pensiones' : ''}</p>
         <div class="chart tall"><canvas id="c-mc" role="img" aria-label="Abanico de proyecciones a 20 años"></canvas></div></section>
       <section class="card wide" id="plan"><h2>Año a año</h2><p class="small soft">En euros de hoy, sin vehículos</p><div class="scroll"><table class="years"><thead><tr><th>Año</th><th>Ahorro</th><th>Rentabilidad</th><th>Total</th></tr></thead><tbody>${(allYears ? P : P.slice(0, 5)).map(a => `<tr><td>${a.y}</td><td class="${a.aho >= a.rent ? 'hv' : 'soft'}">${bare(eur(a.aho))}</td><td class="${a.rent > a.aho ? 'hv' : 'soft'}">${bare(eur(a.rent))}</td><td><b>${bare(eur(a.total))}</b></td></tr>`).join('')}</tbody></table></div>
-        <button class="link" data-act="years" aria-expanded="${allYears}">${allYears ? 'Ver menos' : `Ver los ${P.length} años`}</button></section></div>`;
+        <button class="link" data-act="years" aria-expanded="${allYears}">${allYears ? 'Ver menos' : `Ver los ${P.length} años`}</button></section>
+      <section class="card wide"><h2>Probabilidad de tener tu objetivo</h2><ul class="rows">${[5, 10, 15, 20].map(n => `<li><div class="row"><span>En ${n} años <span class="soft">(${L.y + n})</span></span><b>${pct(mc.prob[n * 12], 0)}</b><span class="track"><i style="width:${mc.prob[n * 12] * 100}%"></i></span></div></li>`).join('')}</ul></section></div>`;
   }
   function futuroCharts() {
     const B = mc.bands, pick = a => a.filter((_, i) => i % 3 === 0), n = pick(B[0]).length, lb = Array.from({ length: n }, (_, i) => { const m = addMonths(D.N, i * 3); return MES[m.m - 1].slice(0, 3) + ' ' + m.y; }), blue = css('--blue');
@@ -594,7 +595,7 @@
       const m = PP.compact(r, rates); if (K.on && !K.isOpen) return;
       if (!m.tx.some(t => t.s !== undefined)) throw new Error('El archivo de Portfolio Performance no tiene operaciones.');
       m.fileName = f.name; m.loadedAt = Date.now(); pp = m; if (!quiet) { set.tab = 'cartera'; set.view = 'posiciones'; }
-      const ok = await persist(); if (!model) return true; if (quiet) { render(); return true; } if (sheet.open) sheet.close(); render(true);
+      const ok = await persist(); if (!model) return true; if (quiet) { render(); return ok || 'sin guardar'; } if (sheet.open) sheet.close(); render(true);
       toast(off && m.local.length ? 'Sin conexión: uso los cambios de divisa de tus operaciones' : ok ? 'Posiciones actualizadas' : 'Listo, pero no caben en este navegador: tendrás que elegir el archivo cada vez.'); return true;
     } catch (e) { if (e.message === 'clave' && retry) return retry(); console.error(e); fail(e.message); return false; }
   }
@@ -619,7 +620,7 @@
   async function useExcel(m, quiet) {
     try {
       m.loadedAt = Date.now(); model = m; $('#error').hidden = true;
-      const ok = await persist(); if (!model) return false; if (quiet) { render(); return true; } if (sheet.open) sheet.close(); render(true);
+      const ok = await persist(); if (!model) return false; if (quiet) { render(); return ok || 'sin guardar'; } if (sheet.open) sheet.close(); render(true);
       toast(ok ? `Listo: datos hasta ${mName(D.N)}` : 'Listo. Este navegador no deja guardarlos: tendrás que elegir el Excel cada vez.'); return true;
     } catch (e) { console.error(e); fail(e.message); return false; }
   }
@@ -730,7 +731,7 @@
       else if (kind === 'pp-clave' && !set.sync.pass) { if (!sheet.open) { asked = true; askPass({ f, b: r.bytes, k: kind, tag: r.tag }); } }
       else if (kind) ok = await loadPP(f, r.bytes, kind === 'pp-clave' ? set.sync.pass : undefined, () => { delete set.sync.pass; if (!sheet.open) { asked = true; askPass({ f, b: r.bytes, k: kind, tag: r.tag }, true); } return false; }, true);
       if (!here()) break;
-      if (ok) { set.sync[k] = r.tag; news.push(k === 'excel' ? 'Excel' : 'Portfolio Performance'); } else { skip[k] = r.tag; if (k === 'excel' && held) { held.tag = r.tag; asked = true; } if (!asked && !sheet.open && !why) why = `No he podido leer ${r.name}`; }
+      if (ok === true) { set.sync[k] = r.tag; news.push(k === 'excel' ? 'Excel' : 'Portfolio Performance'); } else if (ok) { skip[k] = r.tag; why = 'Este dispositivo no ha podido guardar los datos nuevos'; } else { skip[k] = r.tag; if (k === 'excel' && held) { held.tag = r.tag; asked = true; } if (!asked && !sheet.open && !why) why = `No he podido leer ${r.name}`; }
     }
     syncing = false; if (!here()) return;
     if (!why) set.sync.at = Date.now(); save();
