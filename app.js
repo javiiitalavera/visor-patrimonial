@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.12 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.13 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -357,16 +357,19 @@
   const realMonths = s => s.h.filter(v => v !== null).length;
   /** Con qué se puede comparar: índices del archivo o un fondo tuyo con historial. */
   const benches = () => pp ? [...indices(), ...X.pos.filter(p => p.open && !isStock(p) && realMonths(p.s) > 35).map(p => ({ ...p.s, i: p.i, own: true }))] : [];
-  /** Por defecto, un índice mundial; si no hay, tu mayor fondo de bolsa mundial. Nunca uno mixto o parcial. */
   function anBench() {
     if (set.anBench === 'nada' || set.anBench === 'fijo') return set.anBench;
+    return mundial() || 'fijo';
+  }
+  /** Tu mayor fondo de bolsa mundial: reinvierte los dividendos, y los índices no los cuentan. Si no tienes, un índice mundial; nunca uno mixto o parcial. */
+  function mundial() {
     const L = benches(), w = /world|mundial|acwi|global stock|global equity/i, no = /small|alloc|\d\d\s?\/\s?\d\d|value|emerg|mixt|balanced|bond|treasury|renta fija/i, val = s => (X.pos.find(p => p.i === s.i) || {}).value || 0, good = L.filter(s => w.test(s.n) && !no.test(s.n)).sort((a, b) => val(b) - val(a));
-    return L.find(s => s.n === set.anBench) || good.find(s => !s.own && realMonths(s) > 23) || good[0] || 'fijo';
+    return good.find(s => s.own && realMonths(s) > 23) || good.find(s => realMonths(s) > 23) || good[0] || null;
   }
   function perfCard() {
     deriveX(); const b = anBench();
     return `<section class="card wide"><h2>${pp ? 'Rentabilidad por cartera' : 'Rentabilidad de tu cartera'}</h2><p class="small soft">100 € al empezar el periodo</p>
-      <label class="pick" style="grid-template-columns:minmax(0,340px)"><span style="font-size:14px;color:var(--soft)">Comparar con<select class="sel" data-in="anBench"><option value="nada">Nada</option><option value="fijo" ${b === 'fijo' ? 'selected' : ''}>6, 7 y 8 % anual</option>${benches().map(s => `<option value="${esc(s.n)}" ${s.i === b.i ? 'selected' : ''}>${esc(nick(s))}</option>`).join('')}</select></span></label>
+      <label class="pick" style="grid-template-columns:minmax(0,340px)"><span style="font-size:14px;color:var(--soft)">Comparar con<select class="sel" data-in="anBench"><option value="nada">Nada</option><option value="fijo" ${b === 'fijo' ? 'selected' : ''}>6, 7 y 8 % anual</option>${(b.i === undefined ? [mundial()].filter(Boolean) : [b]).map(s => `<option value="${esc(s.n)}" ${s.i === b.i ? 'selected' : ''}>${esc(nick(s))}</option>`).join('')}</select></span></label>
       <div class="chart tall"><canvas id="c-ports" role="img" aria-label="Evolución de 100 euros en cada cartera"></canvas></div><div id="l-ports"></div></section>`;
   }
   function perfChart() {
@@ -380,13 +383,13 @@
     let P = [], est = false;
     if (B) {
       X.S = X.S || pp.ports.map((n, f) => ({ n, s: AN.series(B, x => x === String(f)) })); const z = gm.indexOf(end) < 0 ? B.M : gm.indexOf(end), a = Math.max(1, gm.indexOf(ms[1]));
-      P = X.S.filter(p => p.s.V[z] > 1).sort((p, q) => q.s.V[z] - p.s.V[z]).map(p => ({ n: p.n, l: line(at(p.s.r)) })).filter(p => p.l && p.l.to - p.l.from > 1).slice(0, 4);
+      P = X.S.map((p, f) => ({ ...p, f })).filter(p => p.s.V[z] > 1).sort((p, q) => q.s.V[z] - p.s.V[z]).map(({ f, ...p }) => ({ n: p.n, l: line(at(pp.dr ? pp.dr[f] : p.s.r)) })).filter(p => p.l && p.l.to - p.l.from > 1).slice(0, 4);
       est = X.S.some(p => p.s.V.slice(a, z + 1).some((v, i) => v > 1 && p.s.E[a + i] / v > .1));
     }
     const yr = k => (k === ms.length - 1 ? k - 1 + D.part : k) / 12;
     const refs = b === 'nada' ? [] : b === 'fijo' ? [.06, .07, .08].map((q, i) => ({ n: Math.round(q * 100) + ' % anual', dash: [[2, 3], [5, 4], [9, 5]][i], l: { d: ms.map((_, k) => 100 * Math.pow(1 + q, yr(k))), from: 0, to: ms.length - 1, ret: Math.pow(1 + q, yr(ms.length - 1)) - 1 } })) : B ? [{ n: nick(b), dash: [5, 4], l: line(at(AN.benchReturns(B, b.i))) }].filter(x => x.l) : [];
     chart('c-ports', 'line', ms.map(mShort), [...P.map((p, i) => lineDs(p.n, p.l.d, '--' + cols[i])), ...refs.map(x => lineDs(x.n, x.l.d, '--soft', { borderDash: x.dash, borderWidth: 1.7 })), ...(all ? [lineDs('Toda tu cartera', all.d, '--ink', { borderWidth: 3 })] : [])], { zero: false, fmt: e, ax: e });
-    const tag = (n, l) => { const t = [l.from ? 'desde ' + mShort(ms[l.from]) : '', l.to < ms.length - 1 ? 'hasta ' + mShort(ms[l.to]) : ''].filter(Boolean).join(' '); return `${n}: ${spct(l.ret)}${t ? ` (${t})` : ''}`; };
+    const tag = (n, l) => { const t = [l.from ? 'desde ' + mShort(ms[l.from]) : '', l.to < ms.length - 1 ? 'hasta ' + mShort(ms[l.to]) : ''].filter(Boolean).join(' '); const y = yr(l.to) - yr(l.from), r = y > 1.01 ? Math.pow(1 + l.ret, 1 / y) - 1 : l.ret; return / anual$/.test(n) ? n : `${n}: ${spct(r)}${y > 1.01 ? ' al año' : ''}${t ? ` (${t})` : ''}`; };
     const says = [before ? 'Sin datos de Portfolio Performance en estas fechas.' : B && base > from0 ? `Desde ${mShort(base)}.` : '', est ? 'Algunos precios antiguos son estimados.' : ''].filter(Boolean).join(' ');
     $('#l-ports').innerHTML = legend([...(all ? [['ink', tag('Toda tu cartera', all)]] : []), ...P.map((p, i) => [cols[i], tag(p.n, p.l)]), ...refs.map(x => ['soft', tag(x.n, x.l)])]) + (says ? `<p class="small soft" style="margin-top:8px">${says}</p>` : '');
   }
@@ -724,7 +727,7 @@
     const here = () => set.sync && set.sync.key === id && (!K.on || K.isOpen), news = []; let why = '', asked = false;
     for (const k of ['excel', 'pp']) {
       if (k === 'pp' && !model) break;
-      let r; try { r = await Y.pull(k, id, skip[k] || (k === 'excel' && model && !(model.r >= 47) ? null : set.sync[k])); } catch (e) { if (!(k === 'pp' && e.message === 'vacio')) why = WHY[e.message] || WHY.red; if (!here()) break; continue; }
+      let r; try { r = await Y.pull(k, id, skip[k] || (k === 'excel' && model && !(model.r >= 47) || k === 'pp' && pp && !pp.dr ? null : set.sync[k])); } catch (e) { if (!(k === 'pp' && e.message === 'vacio')) why = WHY[e.message] || WHY.red; if (!here()) break; continue; }
       if (!here()) break; if (!r) continue;
       const f = { name: r.name }, kind = PP.detect(r.bytes); let ok = false;
       if (k === 'excel') ok = await loadExcel(f, r.bytes, null, true);

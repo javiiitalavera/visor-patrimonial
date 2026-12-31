@@ -178,15 +178,41 @@
     const keep = [], map = {};
     r.securities.forEach((s, i) => { if (s.target) return; if (used.has(i) || (s.prices.length > 200 && !s.retired && fx.has(s.cur))) { map[i] = keep.length; keep.push(i); } });
     const val = (s, d) => { const p = priceAt(s, d); if (!p) return null; const v = fx.to(p[1] / QUOTE, s.cur, d); return isFinite(v) ? +v.toPrecision(8) : null; };
-    const sec = keep.map(i => { const s = r.securities[i], p = priceAt(s, today); return { n: s.name || s.isin || s.tic || 'Sin nombre', isin: s.isin, tic: s.tic, cur: s.cur, ter: s.ter, idx: !used.has(i), pc: p ? p[1] / QUOTE : null, pd: p ? p[0] : null, p: val(s, today), h0: s.prices[0] ? s.prices[0][0] : null, h: months.map(m => { const e = eom(+m.slice(0, 4), +m.slice(5)); return s.prices[0] && s.prices[0][0] > e ? null : val(s, e); }) }; });
+    const sec = keep.map(i => { const s = r.securities[i], p = priceAt(s, today); return { n: s.name || s.isin || s.tic || 'Sin nombre', isin: s.isin, tic: s.tic, cur: s.cur, ter: s.ter, idx: !used.has(i), pc: p ? p[1] / QUOTE : null, pd: p ? p[0] : null, p: val(s, today), h0: s.prices[0] ? s.prices[0][0] : null, h: months.map(m => { const e = eom(+m.slice(0, 4), +m.slice(5)); const d0 = s.prices[0] ? s.prices[0][0] : s.latest ? s.latest[0] : null; return d0 && d0 > e ? null : val(s, e); }) }; });
     const un = (t, k) => t.units.filter(u => u.type === k).reduce((a, u) => a + fx.to(u.amount, u.cur, D(t.date)), 0) / AMOUNT, r2 = v => Math.round(v * 100) / 100;
     const tx = r.tx.filter(t => D(t.date) <= today && !/^A_(BUY|SELL|TRANSFER_IN|TRANSFER_OUT|DEPOSIT|REMOVAL)$/.test(t.type)).map(t => ({ d: t.date.slice(0, 16), t: t.type, ...(t.sec !== null && t.sec !== undefined ? { s: map[t.sec] } : {}), ...(t.pf !== null && t.pf !== undefined ? { f: t.pf } : {}), ...(t.from !== undefined ? { o: t.from } : {}), ...(t.acc !== undefined ? { a: t.acc } : {}), ...(t.shares ? { q: t.shares / SHARE } : {}), v: r2(fx.to(t.amount, t.cur, D(t.date)) / AMOUNT), ...(un(t, 'FEE') ? { c: r2(un(t, 'FEE')) } : {}), ...(un(t, 'TAX') ? { x: r2(un(t, 'TAX')) } : {}) }));
     const PLUS = /^A_(DEPOSIT|INTEREST|DIVIDENDS|FEES_REFUND|TAX_REFUND|SELL|TRANSFER_IN)$/;
     const bal = r.accounts.map((a, i) => r2(fx.to(r.tx.filter(t => t.acc === i && D(t.date) <= today).reduce((x, t) => x + (PLUS.test(t.type) ? t.amount : -t.amount), 0), a.cur, today) / AMOUNT));
     const order = t => /^(BUY|DELIVERY_INBOUND)$/.test(t.t) ? 1 : t.t === 'TRANSFER' ? 2 : 3, hour = t => t.d.slice(11) && t.d.slice(11) !== '00:00';
     tx.sort((a, b) => D(a.d) !== D(b.d) ? (a.d < b.d ? -1 : 1) : hour(a) && hour(b) ? (a.d < b.d ? -1 : a.d > b.d ? 1 : 0) : order(a) - order(b));
-    return { v: 1, base: r.base, today, months, sec, tx, ports: r.portfolios.map(p => p.name), accts: r.accounts.map((a, i) => ({ n: a.name, cur: a.cur, bal: bal[i] })), missing: [...fx.missing], local: [...fx.local],
+    const dr = daily(keep.map(i => r.securities[i]), sec, tx, r.portfolios.length, months, today, fx);
+    return { v: 1, base: r.base, today, months, sec, tx, dr, ports: r.portfolios.map(p => p.name), accts: r.accounts.map((a, i) => ({ n: a.name, cur: a.cur, bal: bal[i] })), missing: [...fx.missing], local: [...fx.local],
       tax: r.taxonomies.map(t => ({ n: t.name, c: t.nodes.map(c => ({ n: c.name, k: c.color, p: c.parent, a: c.as.filter(x => x.sec !== null && map[x.sec] !== undefined && x.w > 0).map(x => [map[x.sec], x.w]) })) })) };
+  }
+
+  /** Rentabilidad de cada mes por cartera, encadenando la de cada día como Portfolio Performance: lo que entra cuenta desde
+   *  el principio del día y lo que sale, hasta el final. Sin historial de precios, se une lo pagado en unas operaciones con otras. */
+  function daily(S, sec, tx, nf, months, today, fx) {
+    const N = d => Date.parse(d) / 864e5, day0 = tx.length ? N(tx[0].d.slice(0, 10)) : 0, end = N(today), G = [...months, today.slice(0, 7) + '*'], ix = new Map(G.map((g, k) => [g.slice(0, 7), k]));
+    const byDay = new Map(), knots = {}; tx.forEach(t => {
+      if (t.s === undefined || sec[t.s].idx) return; const d = N(t.d.slice(0, 10)); byDay.has(d) ? byDay.get(d).push(t) : byDay.set(d, [t]);
+      if (t.q && /^(BUY|SELL|DELIVERY)/.test(t.t)) { const p = (t.v - (/^(BUY|DELIVERY_IN)/.test(t.t) ? 1 : -1) * ((t.c || 0) + (t.x || 0))) / t.q; if (p > 0) (knots[t.s] || (knots[t.s] = [])).push([d, p]); }
+    });
+    const P = S.map((s, i) => {
+      if (sec[i].idx) return null; const h = s.prices.map(p => [N(p[0]), p[1] / QUOTE]), l = s.latest && [N(s.latest[0]), s.latest[1] / QUOTE]; if (l && (!h.length || l[0] >= h.at(-1)[0])) h.push(l);
+      const K = (knots[i] || []).filter(k => !h.length || k[0] < h[0][0]); if (h.length) K.push([h[0][0], fx.to(h[0][1], s.cur, iso(new Date(h[0][0] * 864e5)))]); let a = 0, b = 0;
+      return (d, ds) => { if (h.length && d >= h[0][0]) { while (a + 1 < h.length && h[a + 1][0] <= d) a++; return fx.to(h[a][1], s.cur, ds); } if (!K.length) return 0; while (b + 1 < K.length && K[b + 1][0] <= d) b++; const x = K[b], y = K[b + 1]; return d <= x[0] || !y ? x[1] : x[1] + (y[1] - x[1]) * (d - x[0]) / (y[0] - x[0]); };
+    });
+    const Q = Array.from({ length: nf }, () => new Map()), V = Array(nf).fill(0), out = Q.map(() => Array(G.length).fill(null)), add = (f, s, q) => { const n = (Q[f].get(s) || 0) + q; Math.abs(n) < 1e-7 ? Q[f].delete(s) : Q[f].set(s, n); };
+    for (let d = day0; d <= end; d++) {
+      const ds = iso(new Date(d * 864e5)), k = ix.get(ds.slice(0, 7)), px = {}, price = s => px[s] ?? (px[s] = P[s](d, ds) || 0), I = Array(nf).fill(0), O = Array(nf).fill(0), div = [];
+      (byDay.get(d) || []).forEach(t => { switch (t.t) {
+        case 'BUY': case 'DELIVERY_INBOUND': add(t.f, t.s, t.q || 0); I[t.f] += t.v; break; case 'SELL': case 'DELIVERY_OUTBOUND': add(t.f, t.s, -(t.q || 0)); O[t.f] += t.v; break;
+        case 'TRANSFER': { const v = (t.q || 0) * price(t.s); add(t.f, t.s, t.q || 0); add(t.o, t.s, -(t.q || 0)); I[t.f] += v; O[t.o] += v; break; } default: div.push(t); } });
+      div.forEach(t => { const f = Q.reduce((a, q, j) => (q.get(t.s) || 0) > (a < 0 ? 0 : Q[a].get(t.s) || 0) ? j : a, -1); if (f >= 0) O[f] += /^A_(DIVIDENDS|FEES_REFUND|TAX_REFUND)$/.test(t.t) ? t.v : /^A_(FEES|TAXES)$/.test(t.t) ? -t.v : 0; });
+      for (let f = 0; f < nf; f++) { const base = V[f] + I[f]; let v = 0; Q[f].forEach((q, s) => v += q * price(s)); if (base > .5) out[f][k] = (1 + (out[f][k] || 0)) * (v + O[f]) / base - 1; V[f] = v; }
+    }
+    return out.map(a => a.map(x => x === null ? null : +x.toFixed(7)));
   }
 
   /* ── Posiciones ── */
