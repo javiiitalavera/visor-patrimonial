@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.15 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.16 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -42,7 +42,7 @@
   const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   /** Notas del Excel: con los importes ocultos, tampoco se ven sus cifras. */
   const note = t => esc(set.hide ? t.replace(/\b\d[\d.,]*\b/g, '••') : t);
-  const money = (k, v, step, x = '') => set.hide ? `<input disabled value="••••" ${x}>` : `<input type="number" inputmode="decimal" min="0" step="${step}" data-in="${k}" value="${v}" ${x}>`;
+  const money = (k, v, step, x = '') => set.hide ? `<input disabled value="••••" ${x}>` : `<input inputmode="numeric" data-in="${k}" data-eur value="${N0.format(v)}" ${x}>`;
   const dot = c => `<i class="dot" style="background:var(--${c})"></i>`;
   const seg = (key, opts, cls = '') => `<div class="seg ${cls}" role="group">${opts.map(([v, t]) => `<button data-set="${key}" data-v="${v}" aria-pressed="${String(set[key]) === String(v)}">${t}</button>`).join('')}</div>`;
 
@@ -478,15 +478,17 @@
     simulate(); const R = retireSim(), o = retireIn(), conf = `con un ${set.conf} % de confianza`;
     const L = D.N, w = mc.median < 0 ? null : addMonths(L, mc.median), P = C.yearly({ ...D, years: YEARS, from: L, ...(o ? { flow: C.plan(o) } : {}), done: L.m < 12 ? yearMove(L.y) : undefined });
     const fld = (t, k, v, u, step, x = '') => `<label class="f">${t}<span class="in">${u === '€' ? money(k, v, step, x) : `<input type="number" inputmode="decimal" min="0" step="${step}" data-in="${k}" value="${v}" ${x}>`}${u}</span></label>`, plan = C.sum(Object.keys(L.assets).filter(k => /^pp\b|pension/i.test(k)).map(k => L.assets[k]));
+    const born = fld('Año de nacimiento', 'born', set.born ?? '', '', 1, 'max="2010" placeholder="Falta"');
     return plainHero('Futuro', asOf(), stat('Objetivo', eur(D.goal), pct(D.fin / D.goal, 0) + ' conseguido') + stat('Fecha estimada', mc.median === 0 ? 'Conseguido' : w ? 'Hacia ' + w.y : 'Más de 20 años', mc.median > 0 ? '50 % de probabilidad' : '') + stat('Tienes ahora', eur(D.fin), 'sin vehículos') + stat('Cubre', N1.format(D.fin / (D.gas12 / D.k * 12)) + ' años', 'de tu gasto actual')) +
       `<div class="wrap grid">
-      <section class="card wide"><h2>Tus supuestos</h2><div class="fields">${fld('Rentabilidad anual', 'ret', set.ret, '%', .5, 'max="20"')}${fld('Inflación', 'infl', set.infl, '%', .5, 'max="15"')}${fld('Ahorro al mes', 'save', D.monthly, '€', 100)}${fld('Objetivo', 'goal', D.goal, '€', 10000)}</div>
-        <p class="small soft" style="margin-top:12px">Regla del 4 %: ${eur(D.goal12)} con tu gasto del último año, ${eur(D.goal36)} con el de tres.</p>
-        ${set.save !== null ? '<button class="link" data-act="auto">Usar mi ahorro medio</button>' : ''}</section>
-      <section class="card wide" id="ret"><h2>Tu retirada</h2><div class="fields six">${fld('Año de nacimiento', 'born', set.born ?? '', '', 1, 'max="2010"')}${fld('Me retiro a los', 'retAge', set.retAge, 'años', 1, 'max="80"')}${fld('Dejo de ahorrar a los', 'stopAge', Math.min(set.stopAge ?? set.retAge, set.retAge), 'años', 1, 'max="80"')}${fld('Gastaré al año', 'spend', set.spend ?? gasYear(), '€', 1000)}${fld('Pensión al año', 'pension', set.pension, '€', 1000)}<label class="f">Confianza<select class="sel" data-in="conf">${[75, 80, 90, 95].map(c => `<option value="${c}" ${c === set.conf ? 'selected' : ''}>${c} %</option>`).join('')}</select></label></div>
-        ${R ? `<dl class="stats">${stat('Te llega hasta los 95', pct(R.prob, 0), 'de probabilidad')}${stat('Dura al menos hasta', R.lasts ? `Los ${R.lasts}` : 'Los 95', conf)}${stat('Podrías desde', R.age ? `Los ${R.age}` : 'Pasados los 80', conf)}${stat('Tendrías al retirarte', eur(Math.round(R.start / 1e3) * 1e3), 'en euros de hoy')}</dl>
-        <div class="chart tall"><canvas id="c-ret" role="img" aria-label="Tu dinero hasta los 95 años"></canvas></div><div id="l-ret"></div>
-        <p class="small soft" style="margin-top:8px">En euros de hoy y antes de impuestos. Pensión desde los 67.${plan > 0 ? ' Incluye tu plan de pensiones.' : ''}</p>` : ''}</section>
+      <div class="calc${R ? '' : ' solo'}">
+      ${R ? `<section class="card" id="ret"><h2>Tu retirada</h2><dl class="stats">${stat('Te llega hasta los 95', pct(R.prob, 0), 'de probabilidad')}${stat('Dura al menos hasta', R.lasts ? `Los ${R.lasts}` : 'Los 95', conf)}${stat('Podrías desde', R.age ? `Los ${R.age}` : 'Pasados los 80', conf)}${stat('Tendrías al retirarte', eur(Math.round(R.start / 1e3) * 1e3), 'en euros de hoy')}</dl>
+        <div class="chart"><canvas id="c-ret" role="img" aria-label="Tu dinero hasta los 95 años"></canvas></div><div id="l-ret"></div>
+        <p class="small soft" style="margin-top:8px">En euros de hoy y antes de impuestos. Pensión desde los 67.${plan > 0 ? ' Incluye tu plan de pensiones.' : ''}</p></section>` : ''}
+      <section class="card"><h2>Tus supuestos</h2><div class="fields">${fld('Rentabilidad anual', 'ret', set.ret, '%', .5, 'max="20"')}${fld('Inflación', 'infl', set.infl, '%', .5, 'max="15"')}${fld('Ahorro al mes', 'save', D.monthly, '€', 100)}${fld('Objetivo', 'goal', D.goal, '€', 10000)}
+        ${born}${R ? `${fld('Me retiro a los', 'retAge', set.retAge, 'años', 1, 'max="80"')}${fld('Dejo de ahorrar a los', 'stopAge', Math.min(set.stopAge ?? set.retAge, set.retAge), 'años', 1, 'max="80"')}${fld('Gastaré al año', 'spend', set.spend ?? gasYear(), '€', 1000)}${fld('Pensión al año', 'pension', set.pension, '€', 1000)}<label class="f">Confianza<select class="sel" data-in="conf">${[75, 80, 90, 95].map(c => `<option value="${c}" ${c === set.conf ? 'selected' : ''}>${c} %</option>`).join('')}</select></label>` : ''}</div>
+        <p class="small soft" style="margin-top:14px">Regla del 4 %: ${eur(D.goal12)} con tu gasto del último año, ${eur(D.goal36)} con el de tres.</p></section>
+      </div>
       <section class="card wide" id="plan"><h2>Año a año</h2><p class="small soft">En euros de hoy, sin vehículos</p><div class="scroll"><table class="years"><thead><tr><th>Año</th><th>Ahorro</th><th>Rentabilidad</th><th>Total</th></tr></thead><tbody>${(allYears ? P : P.slice(0, 5)).map(a => `<tr><td>${a.y}</td><td class="${a.aho >= a.rent ? 'hv' : 'soft'}">${bare(eur(a.aho))}</td><td class="${a.rent > a.aho ? 'hv' : 'soft'}">${bare(eur(a.rent))}</td><td><b>${bare(eur(a.total))}</b></td></tr>`).join('')}</tbody></table></div>
         <button class="link" data-act="years" aria-expanded="${allYears}">${allYears ? 'Ver menos' : `Ver los ${P.length} años`}</button></section></div>`;
   }
@@ -814,7 +816,6 @@
     okNone: () => { set.seen = []; save(); render(); openReview(); },
     hide: () => { set.hide = !set.hide; save(); render(); },
     years: () => { allYears = !allYears; render(); const b = $('#plan .link'); if (!allYears) $('#plan').scrollIntoView({ block: 'start' }); b.focus({ preventScroll: true }); },
-    auto: () => { set.save = null; save(); render(); },
     ppOff: async () => { pp = X = null; try { localStorage.removeItem(LS_PP); } catch { /* sin almacenamiento */ } await persist(); render(); openSettings('datos'); toast('Portfolio Performance desvinculado'); },
     wipe: () => { $('#wipe').innerHTML = '<button class="btn danger" data-act="wipe2">Sí, borrar</button><button class="btn line" data-page="copia">Cancelar</button>'; },
     wipe2: () => { try { localStorage.removeItem(LS_DATA); localStorage.removeItem(LS_SET); localStorage.removeItem(LS_PP); K.remove(); } catch { /* sin almacenamiento */ } location.reload(); }
@@ -844,7 +845,7 @@
       if (d.in === 'sumYear') sumYear = +t.value;
       else if (d.in === 'anBench' || d.in === 'group' || d.in === 'sort') set[d.in] = t.value;
       else if (d.in === 'from' || d.in === 'to') { const R = ranged(); set.from = R[0].ym; set.to = R.at(-1).ym; set[d.in] = t.value; }
-      else { const v = parseFloat(t.value), max = +t.max || Infinity; if (isNaN(v)) { if (['save', 'goal', 'born', 'stopAge', 'spend'].includes(d.in)) set[d.in] = null; } else set[d.in] = Math.max(0, Math.min(max, v)); if (d.in === 'goal' && !set.goal) set.goal = null; if (d.in === 'born' && set.born < 1930) set.born = null; if (d.in === 'stopAge' && set.stopAge >= set.retAge) set.stopAge = null; }
+      else { const v = parseFloat(d.eur !== undefined ? t.value.replace(/[^\d,]/g, '').replace(',', '.') : t.value), max = +t.max || Infinity; if (isNaN(v)) { if (['save', 'goal', 'born', 'stopAge', 'spend'].includes(d.in)) set[d.in] = null; } else set[d.in] = Math.max(0, Math.min(max, v)); if (d.in === 'goal' && !set.goal) set.goal = null; if (d.in === 'born' && set.born < 1930) set.born = null; if (d.in === 'stopAge' && set.stopAge >= set.retAge) set.stopAge = null; }
     } else if (d.pmap) set.ppMap[d.pmap] = t.value;
     else if (d.map) set.map[d.map] = t.value;
     else if (d.liq) set.noLiquid = t.checked ? set.noLiquid.filter(x => x !== d.liq) : [...set.noLiquid, d.liq];
