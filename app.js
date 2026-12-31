@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.13 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.14 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -358,8 +358,7 @@
   /** Con qué se puede comparar: índices del archivo o un fondo tuyo con historial. */
   const benches = () => pp ? [...indices(), ...X.pos.filter(p => p.open && !isStock(p) && realMonths(p.s) > 35).map(p => ({ ...p.s, i: p.i, own: true }))] : [];
   function anBench() {
-    if (set.anBench === 'nada' || set.anBench === 'fijo') return set.anBench;
-    return mundial() || 'fijo';
+    if (set.anBench === 'nada') return 'nada'; const w = mundial(); return w && w.n === set.anBench ? w : 'fijo'; // por defecto, 6, 7 y 8 %
   }
   /** Tu mayor fondo de bolsa mundial: reinvierte los dividendos, y los índices no los cuentan. Si no tienes, un índice mundial; nunca uno mixto o parcial. */
   function mundial() {
