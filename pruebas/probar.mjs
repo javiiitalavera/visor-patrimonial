@@ -47,6 +47,14 @@ const P = globalThis.VisorParser, C = globalThis.VisorCalc, lee = g => P.parseWo
   const q = globalThis.VisorPP.positions({ ...m, sec: [{ h: [null, null], p: null }] })[0]; ok('sin precio no hay ganancia ni pérdida', q.gain === null && q.total === null && q.done === 30, JSON.stringify(q));
 }
 
+/* Retirada */
+{
+  const C = globalThis.VisorCalc, b = { inv: 100000, cash: 0, monthly: 1000, real: 0, vol: 0, spend: 12000, born: 1980, from: { y: 2026, m: 12 }, ret: 50, stop: 48, pension: 6000, conf: .9 }, f = C.plan(b), t = (y, m) => (y - 2026) * 12 - 12 + m;
+  ok('ahorra, para, gasta y cobra la pensión cuando toca', f(t(2028, 6)) === 1000 && f(t(2028, 7)) === 0 && f(t(2030, 6)) === 0 && f(t(2030, 7)) === -1000 && f(t(2047, 6)) === -1000 && f(t(2047, 7)) === -500, [f(t(2028, 6)), f(t(2028, 7)), f(t(2030, 7)), f(t(2047, 7))].join());
+  const r = C.retire(b), fin = 100000 + 18 * 1000; ok('sin azar, el dinero dura lo que da la división', r.prob === 0 && r.lasts === 50 + Math.floor((fin - 6000) / 12000), `${r.lasts} ${r.prob}`);
+  ok('con pensión que cubre el gasto, no se acaba', C.retire({ ...b, ret: 67, stop: null, pension: 12000 }).prob === 1); const p = c => C.retire({ ...b, inv: 250000, real: .04, vol: .035, stop: null, conf: c }).age; ok('más confianza, más tarde', p(.95) >= p(.75) && p(.75) > 46, `${p(.75)} ${p(.95)}`);
+}
+
 /* 2. La app en el navegador */
 let pw = null; for (const r of [process.env.PLAYWRIGHT, 'playwright']) if (r && !pw) try { pw = require(r); } catch {}
 if (!pw) console.log('--  Sin Playwright: no se prueban las pantallas.');
@@ -120,6 +128,14 @@ else {
   { const p = await abre('2026-12-28T12:00:00', { guardado: '2026-12-26' }, {}); await p.click('.nav [data-tab=rentab]'); const o = await p.locator('[data-in=anBench] option').allTextContents(); ok('como mucho tres opciones para comparar', o.length <= 3, o.join('/')); ok('por defecto, 6, 7 y 8 %', await p.locator('[data-in=anBench]').inputValue() === 'fijo');
     const L = async t => { await p.getByRole('button', { name: t, exact: true }).first().click(); await p.waitForTimeout(400); return p.innerText('#l-ports'); }, a1 = await L('1 año'), a3 = await L('3 años'); ok('a más de un año, rentabilidad anual', !/al año/.test(a1) && /Toda tu cartera: [+−]\d+,\d\s%\sal año/.test(a3), a1 + ' // ' + a3);
     for (const x of ['fijo', 'nada', ...o.slice(2)]) { await p.selectOption('[data-in=anBench]', x === o[2] ? { label: x } : x); await p.waitForTimeout(300); ok(`comparar con ${x}`, await p.locator('[data-in=anBench] option').count() === o.length && (await p.locator('[data-in=anBench]').inputValue()) !== '' && (x === 'nada' || (await p.innerText('#l-ports')).replace(/\s/g, ' ').includes(x === 'fijo' ? '7 % anual' : x)), await p.innerText('#l-ports')); } ok('comparar: sin errores', !p.fallos.length, p.fallos.join('; ')); await p.context().close(); }
+  for (const [w, cols] of [[375, 2], [393, 2], [920, 3], [1288, 6]]) { // La pestaña Futuro, sin huecos en ningún ancho
+    const p = await abre('2026-12-28T12:00:00', { guardado: '2026-12-26' }, {}, { viewport: { width: w, height: 900 }, isMobile: w < 900, hasTouch: w < 900 }); await p.click('.nav [data-tab=futuro]'); ok('sin año de nacimiento no hay cálculo', !await p.locator('#ret .stats').count());
+    const pon = async (k, v) => { await p.fill(`[data-in=${k}]`, v); await p.locator(`[data-in=${k}]`).blur(); await p.waitForTimeout(200); }; await pon('born', '83'); ok('un año imposible no cuenta', await p.inputValue('[data-in=born]') === ''); await pon('born', '1983'); await pon('retAge', '50');
+    const g = await p.evaluate(() => { const filas = s => { const r = {}; document.querySelectorAll(s).forEach(e => { const y = Math.round(e.getBoundingClientRect().top); r[y] = (r[y] || 0) + 1; }); return Object.values(r); }; return { f: filas('#ret .fields>*'), s: filas('#ret .stats>*'), t: filas('main .fields:not(.six)>*'), ancho: document.documentElement.scrollWidth <= innerWidth }; });
+    ok(`Futuro a ${w} px: filas completas`, g.f.every(n => n === cols) && new Set(g.s).size === 1 && new Set(g.t).size === 1 && g.ancho, JSON.stringify(g)); ok('dejar de ahorrar sigue al retiro', await p.inputValue('[data-in=stopAge]') === '50');
+    if (w === 393) { await p.click('#plan .link'); const t = await p.innerText('#plan'); ok('al retirarte, año a año descuenta lo que gastas', /−\d/.test(t.split('2034')[1] || '') && !/−\d/.test(t.split('2033')[0]), t.slice(0, 400)); await p.click('[data-act=hide]'); ok('ocultar tapa también la retirada', !/\d\.\d{3}/.test(await p.innerText('#ret')) && await p.locator('#ret input[value="••••"]').count() === 2, await p.innerText('#ret')); }
+    ok('Futuro: sin errores', !p.fallos.length, p.fallos.join('; ')); await p.context().close();
+  }
   { // Si el móvil no puede guardar, la sincronización no se da por hecha
     const p = await abre('2026-12-28T12:00:00', { guardado: '2026-12-26' }, {}), B = Buffer.from(X.excel({ guardado: '2026-12-27' })).toString('base64'), clave = 'a'.repeat(64);
     await p.evaluate(([b, k]) => { const s = window.VisorSync, u = Uint8Array.from(atob(b), c => c.charCodeAt(0)); s.pull = async f => { if (f === 'pp') return null; return { name: 'Cuentas.xlsx', bytes: u, tag: 'nuevo' }; }; const g = Storage.prototype.setItem; window.lleno = true; Storage.prototype.setItem = function (c, v) { if (window.lleno && v.length > 3000) throw new Error('lleno'); return g.call(this, c, v); }; }, [B, clave]);

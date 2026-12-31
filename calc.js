@@ -112,11 +112,36 @@
     return { bands, prob, median: prob.findIndex(p => p >= 0.5) };
   }
 
+  /** Lo que entra o sale cada mes `t` desde hoy: ahorras hasta `stop`, vives de tu sueldo hasta `ret` y después gastas, menos la pensión. Los tres son edades, contadas a mitad de año. */
+  function plan({ monthly, spend, born, ret, stop, pension, from }) {
+    const at = age => (born + age - from.y) * 12 - from.m + 7, r = at(ret), s = Math.min(r, at(stop ?? ret)), p = at(67);
+    return t => t < s ? monthly : t < r ? 0 : -Math.max(0, spend - (t >= p ? pension : 0)) / 12;
+  }
+  let shocks = null; // el mismo azar para todas las edades: así se comparan sin ruido y es rápido
+  /** Retirada, en euros de hoy: probabilidad de que el dinero llegue a `end`, trayectorias a cada diciembre y primera edad que cumple la confianza. */
+  function retire(o, end = 95, iter = 2000) {
+    const { inv, cash, real, vol, born, from, conf } = o, N = (born + end - from.y) * 12 + 12 - from.m, mu = Math.log(1 + real) / 12, first = 12 - from.m || 12;
+    if (!shocks || shocks.length !== N * iter) { const R = rng(20260101); shocks = new Float32Array(N * iter); for (let i = 0; i < shocks.length; i += 2) { const u = Math.sqrt(-2 * Math.log(1 - R())), a = 2 * Math.PI * R(); shocks[i] = u * Math.cos(a); if (i + 1 < shocks.length) shocks[i + 1] = u * Math.sin(a); } }
+    const run = (ret, paths) => {
+      const f = plan({ ...o, ret }), F = Array.from({ length: N + 1 }, (_, t) => f(t)), Y = paths ? Array.from({ length: Math.floor((N - first) / 12) + 1 }, () => new Float64Array(iter)) : null; let ok = 0;
+      for (let k = 0; k < iter; k++) {
+        let v = inv, c = cash, out = false;
+        for (let t = 1; t <= N; t++) { if (!out) { v = v * Math.exp(mu + vol * shocks[k * N + t - 1]) + F[t]; if (v < 0) { c += v; v = 0; if (c < 0) { c = 0; out = true; } } } if (Y && (t - first) % 12 === 0 && t >= first) Y[(t - first) / 12][k] = v + c; else if (out && !Y) break; }
+        if (!out) ok++;
+      }
+      return { ok: ok / iter, Y };
+    };
+    const main = run(o.ret, true), q = p => main.Y.map(a => a.sort()[Math.floor(p * (iter - 1))]), now = from.y - born; let lo = now + 1, hi = 80;
+    if (run(hi).ok < conf) hi = null; else while (lo < hi) { const m = lo + hi >> 1; if (run(m).ok >= conf) hi = m; else lo = m + 1; }
+    const median = q(.5), low = q(1 - conf), ages = main.Y.map((_, i) => now + i + (from.m === 12 ? 1 : 0)), z = low.findIndex(v => v < 1);
+    return { prob: main.ok, median, low, ages, age: hi, lasts: main.ok >= conf || z < 0 ? null : ages[z] - 1, start: o.ret > now ? median[ages.indexOf(o.ret - 1)] ?? inv + cash : inv + cash };
+  }
+
   /** Proyección año a año sin azar, con los mismos supuestos que el Montecarlo y en euros de hoy: lo ahorrado, lo que rinde y el
    *  total a cada diciembre. `from` es el mes de los saldos; `done`, lo ya ahorrado y ganado ese año si aún no ha acabado. */
-  function yearly({ inv, cash, monthly, real, years, from, done = { aho: 0, rent: 0 } }) {
+  function yearly({ inv, cash, monthly, real, years, from, flow = () => monthly, done = { aho: 0, rent: 0 } }) {
     const g = Math.pow(1 + real, 1 / 12) - 1, out = []; let y = from.y, m = from.m, a = done.aho, r = done.rent, v = inv;
-    for (let t = 0; t < years * 12; t++) { if (++m > 12) { m = 1; y++; a = r = 0; } const x = v * g; v += x + monthly; a += monthly; r += x; if (m === 12) out.push({ y, aho: a, rent: r, total: v + cash }); }
+    for (let t = 0; t < years * 12; t++) { if (++m > 12) { m = 1; y++; a = r = 0; } const x = v * g, f = flow(t + 1); v += x + f; a += f; r += x; if (m === 12) out.push({ y, aho: a, rent: r, total: v + cash }); }
     return out;
   }
 
@@ -153,5 +178,5 @@
     return { items: out.reverse(), unknown };
   }
 
-  root.VisorCalc = { CLASES, sum, split, hasData, noted, classOf, parts, breakdown, invested, series, twr, annualize, irr, vol, byYear, monteCarlo, yearly, review, check };
+  root.VisorCalc = { CLASES, sum, split, hasData, noted, classOf, parts, breakdown, invested, series, twr, annualize, irr, vol, byYear, monteCarlo, plan, retire, yearly, review, check };
 })(typeof window !== 'undefined' ? window : globalThis);

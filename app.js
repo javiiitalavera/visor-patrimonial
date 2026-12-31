@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.14 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.15 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -7,7 +7,7 @@
   const LS_DATA = 'visor_v4_datos', LS_SET = 'visor_v4_ajustes', LS_PP = 'visor_v4_pp';
 
   /* ── Estado ── */
-  const DEF = { tab: 'inicio', theme: 'auto', hide: false, map: {}, noLiquid: [], liquid: 5000, ret: 6, infl: 2, save: null, goal: null, heroRange: '36', range: '36', from: null, to: null, comp: 'eur', view: 'resumen', group: 'cartera', sort: 'value', ppMap: {}, anBench: null, seen: [], sync: null };
+  const DEF = { tab: 'inicio', theme: 'auto', hide: false, map: {}, noLiquid: [], liquid: 5000, ret: 6, infl: 2, save: null, goal: null, born: null, retAge: 65, stopAge: null, spend: null, pension: 0, conf: 90, heroRange: '36', range: '36', from: null, to: null, comp: 'eur', view: 'resumen', group: 'cartera', sort: 'value', ppMap: {}, anBench: null, seen: [], sync: null };
   const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   /** Ajustes guardados, sin los de funciones que ya no existen. */
@@ -470,26 +470,30 @@
     if (k !== mcKey) { mc = C.monteCarlo({ ...D, years: YEARS }); mcKey = k; }
     return mc;
   }
+  let rt = null, rtKey = ''; const gasYear = () => Math.round(D.gas12 / D.k * 12);
+  /** Tus supuestos de retirada, o null si falta el año de nacimiento. */
+  const retireIn = () => set.born && set.retAge ? { inv: D.inv, cash: D.cash, monthly: D.monthly, real: D.real, vol: D.vol, spend: set.spend ?? gasYear(), from: { y: D.N.y, m: D.N.m }, born: set.born, ret: set.retAge, stop: set.stopAge, pension: set.pension, conf: set.conf / 100 } : null;
+  function retireSim() { const o = retireIn(); if (!o) return null; const k = JSON.stringify(o); if (k !== rtKey) { rt = C.retire(o); rtKey = k; } return rt; }
   function futuro() {
-    simulate();
-    const L = D.N, w = mc.median < 0 ? null : addMonths(L, mc.median), P = C.yearly({ ...D, years: YEARS, from: L, done: L.m < 12 ? yearMove(L.y) : undefined });
+    simulate(); const R = retireSim(), o = retireIn(), conf = `con un ${set.conf} % de confianza`;
+    const L = D.N, w = mc.median < 0 ? null : addMonths(L, mc.median), P = C.yearly({ ...D, years: YEARS, from: L, ...(o ? { flow: C.plan(o) } : {}), done: L.m < 12 ? yearMove(L.y) : undefined });
     const fld = (t, k, v, u, step, x = '') => `<label class="f">${t}<span class="in">${u === '€' ? money(k, v, step, x) : `<input type="number" inputmode="decimal" min="0" step="${step}" data-in="${k}" value="${v}" ${x}>`}${u}</span></label>`, plan = C.sum(Object.keys(L.assets).filter(k => /^pp\b|pension/i.test(k)).map(k => L.assets[k]));
     return plainHero('Futuro', asOf(), stat('Objetivo', eur(D.goal), pct(D.fin / D.goal, 0) + ' conseguido') + stat('Fecha estimada', mc.median === 0 ? 'Conseguido' : w ? 'Hacia ' + w.y : 'Más de 20 años', mc.median > 0 ? '50 % de probabilidad' : '') + stat('Tienes ahora', eur(D.fin), 'sin vehículos') + stat('Cubre', N1.format(D.fin / (D.gas12 / D.k * 12)) + ' años', 'de tu gasto actual')) +
       `<div class="wrap grid">
       <section class="card wide"><h2>Tus supuestos</h2><div class="fields">${fld('Rentabilidad anual', 'ret', set.ret, '%', .5, 'max="20"')}${fld('Inflación', 'infl', set.infl, '%', .5, 'max="15"')}${fld('Ahorro al mes', 'save', D.monthly, '€', 100)}${fld('Objetivo', 'goal', D.goal, '€', 10000)}</div>
         <p class="small soft" style="margin-top:12px">Regla del 4 %: ${eur(D.goal12)} con tu gasto del último año, ${eur(D.goal36)} con el de tres.</p>
         ${set.save !== null ? '<button class="link" data-act="auto">Usar mi ahorro medio</button>' : ''}</section>
-      <section class="card wide"><h2>Cómo puede evolucionar en 20 años</h2><p class="small soft">En euros de hoy, antes de impuestos${plan > 0 ? '. Incluye tu plan de pensiones' : ''}</p>
-        <div class="chart tall"><canvas id="c-mc" role="img" aria-label="Abanico de proyecciones a 20 años"></canvas></div></section>
+      <section class="card wide" id="ret"><h2>Tu retirada</h2><div class="fields six">${fld('Año de nacimiento', 'born', set.born ?? '', '', 1, 'max="2010"')}${fld('Me retiro a los', 'retAge', set.retAge, 'años', 1, 'max="80"')}${fld('Dejo de ahorrar a los', 'stopAge', Math.min(set.stopAge ?? set.retAge, set.retAge), 'años', 1, 'max="80"')}${fld('Gastaré al año', 'spend', set.spend ?? gasYear(), '€', 1000)}${fld('Pensión al año', 'pension', set.pension, '€', 1000)}<label class="f">Confianza<select class="sel" data-in="conf">${[75, 80, 90, 95].map(c => `<option value="${c}" ${c === set.conf ? 'selected' : ''}>${c} %</option>`).join('')}</select></label></div>
+        ${R ? `<dl class="stats">${stat('Te llega hasta los 95', pct(R.prob, 0), 'de probabilidad')}${stat('Dura al menos hasta', R.lasts ? `Los ${R.lasts}` : 'Los 95', conf)}${stat('Podrías desde', R.age ? `Los ${R.age}` : 'Pasados los 80', conf)}${stat('Tendrías al retirarte', eur(Math.round(R.start / 1e3) * 1e3), 'en euros de hoy')}</dl>
+        <div class="chart tall"><canvas id="c-ret" role="img" aria-label="Tu dinero hasta los 95 años"></canvas></div><div id="l-ret"></div>
+        <p class="small soft" style="margin-top:8px">En euros de hoy y antes de impuestos. Pensión desde los 67.${plan > 0 ? ' Incluye tu plan de pensiones.' : ''}</p>` : ''}</section>
       <section class="card wide" id="plan"><h2>Año a año</h2><p class="small soft">En euros de hoy, sin vehículos</p><div class="scroll"><table class="years"><thead><tr><th>Año</th><th>Ahorro</th><th>Rentabilidad</th><th>Total</th></tr></thead><tbody>${(allYears ? P : P.slice(0, 5)).map(a => `<tr><td>${a.y}</td><td class="${a.aho >= a.rent ? 'hv' : 'soft'}">${bare(eur(a.aho))}</td><td class="${a.rent > a.aho ? 'hv' : 'soft'}">${bare(eur(a.rent))}</td><td><b>${bare(eur(a.total))}</b></td></tr>`).join('')}</tbody></table></div>
-        <button class="link" data-act="years" aria-expanded="${allYears}">${allYears ? 'Ver menos' : `Ver los ${P.length} años`}</button></section>
-      <section class="card wide"><h2>Probabilidad de tener tu objetivo</h2><ul class="rows">${[5, 10, 15, 20].map(n => `<li><div class="row"><span>En ${n} años <span class="soft">(${L.y + n})</span></span><b>${pct(mc.prob[n * 12], 0)}</b><span class="track"><i style="width:${mc.prob[n * 12] * 100}%"></i></span></div></li>`).join('')}</ul></section></div>`;
+        <button class="link" data-act="years" aria-expanded="${allYears}">${allYears ? 'Ver menos' : `Ver los ${P.length} años`}</button></section></div>`;
   }
   function futuroCharts() {
-    const B = mc.bands, pick = a => a.filter((_, i) => i % 3 === 0), n = pick(B[0]).length, lb = Array.from({ length: n }, (_, i) => { const m = addMonths(D.N, i * 3); return MES[m.m - 1].slice(0, 3) + ' ' + m.y; }), blue = css('--blue');
-    const area = (t, j, fill, a) => lineDs(t, pick(B[j]), '--blue', { borderWidth: 0, fill, backgroundColor: blue + a, pointHoverRadius: 0 });
-    chart('c-mc', 'line', lb, [lineDs('Mediana', pick(B[2]), '--blue', { borderWidth: 3 }), area('5 % mejor', 4, false, '1f'), area('1 de cada 4 va mejor', 3, 1, '1f'), area('1 de cada 4 va peor', 1, 2, '47'), area('5 % peor', 0, 3, '1f'),
-      lineDs('Objetivo', Array(n).fill(D.goal), '--Fijos', { borderDash: [6, 5], borderWidth: 1.8, pointHoverRadius: 0 })], { xt: { callback(v) { return v % 20 === 0 ? this.getLabelForValue(v).split(' ')[1] : ''; }, autoSkip: false }, y: { suggestedMax: D.goal * 1.1 } });
+    const R = retireSim(); if (!R) return; const lb = R.ages.map(String), dot = R.ages.map(a => a === set.retAge || (set.pension > 0 && a === 67 && a > set.retAge) ? 5 : 0), blue = css('--blue');
+    chart('c-ret', 'line', lb, [lineDs(`Al menos, con un ${set.conf} % de confianza`, R.low, '--Fijos', { borderWidth: 2.2 }), lineDs('Caso central', R.median, '--blue', { borderWidth: 3, pointRadius: dot, fill: 0, backgroundColor: blue + '1f', pointBackgroundColor: blue })], { xt: { callback(v) { const a = +this.getLabelForValue(v); return a % 5 === 0 ? a : ''; }, autoSkip: false } });
+    $('#l-ret').innerHTML = legend([['blue', 'Caso central'], ['Fijos', `Al menos, con un ${set.conf} % de confianza`]]);
   }
 
   /* ── Hojas ── */
@@ -840,7 +844,7 @@
       if (d.in === 'sumYear') sumYear = +t.value;
       else if (d.in === 'anBench' || d.in === 'group' || d.in === 'sort') set[d.in] = t.value;
       else if (d.in === 'from' || d.in === 'to') { const R = ranged(); set.from = R[0].ym; set.to = R.at(-1).ym; set[d.in] = t.value; }
-      else { const v = parseFloat(t.value), max = +t.max || Infinity; if (isNaN(v)) { if (d.in === 'save' || d.in === 'goal') set[d.in] = null; } else set[d.in] = Math.max(0, Math.min(max, v)); if (d.in === 'goal' && !set.goal) set.goal = null; }
+      else { const v = parseFloat(t.value), max = +t.max || Infinity; if (isNaN(v)) { if (['save', 'goal', 'born', 'stopAge', 'spend'].includes(d.in)) set[d.in] = null; } else set[d.in] = Math.max(0, Math.min(max, v)); if (d.in === 'goal' && !set.goal) set.goal = null; if (d.in === 'born' && set.born < 1930) set.born = null; if (d.in === 'stopAge' && set.stopAge >= set.retAge) set.stopAge = null; }
     } else if (d.pmap) set.ppMap[d.pmap] = t.value;
     else if (d.map) set.map[d.map] = t.value;
     else if (d.liq) set.noLiquid = t.checked ? set.noLiquid.filter(x => x !== d.liq) : [...set.noLiquid, d.liq];
