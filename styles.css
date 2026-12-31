@@ -218,7 +218,7 @@ summary::after{content:"";width:9px;height:9px;border:solid var(--soft);border-w
 }
 @media(min-width:900px){.calc .fields{grid-template-columns:repeat(5,1fr)}.solo .f:last-child{grid-column:auto}}
 @media(min-width:1200px){
-  .calc:not(.solo){grid-template-columns:minmax(0,1.9fr) minmax(320px,1fr)}.calc:not(.solo) .fields{grid-template-columns:1fr 1fr}#ret{display:flex;flex-direction:column}#ret .chart{flex:1;min-height:220px;height:auto}
+  .calc:not(.solo){grid-template-columns:minmax(320px,1fr) minmax(0,1.9fr)}.calc:not(.solo) .fields{grid-template-columns:1fr 1fr}#ret{display:flex;flex-direction:column}#ret .chart{flex:1;min-height:220px;height:auto}
 }
 @media(min-width:1400px){#ret .stats{grid-template-columns:repeat(4,1fr)}}
 @media(min-width:1100px){

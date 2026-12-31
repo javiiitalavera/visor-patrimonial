@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.16 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.17 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -482,12 +482,12 @@
     return plainHero('Futuro', asOf(), stat('Objetivo', eur(D.goal), pct(D.fin / D.goal, 0) + ' conseguido') + stat('Fecha estimada', mc.median === 0 ? 'Conseguido' : w ? 'Hacia ' + w.y : 'Más de 20 años', mc.median > 0 ? '50 % de probabilidad' : '') + stat('Tienes ahora', eur(D.fin), 'sin vehículos') + stat('Cubre', N1.format(D.fin / (D.gas12 / D.k * 12)) + ' años', 'de tu gasto actual')) +
       `<div class="wrap grid">
       <div class="calc${R ? '' : ' solo'}">
-      ${R ? `<section class="card" id="ret"><h2>Tu retirada</h2><dl class="stats">${stat('Te llega hasta los 95', pct(R.prob, 0), 'de probabilidad')}${stat('Dura al menos hasta', R.lasts ? `Los ${R.lasts}` : 'Los 95', conf)}${stat('Podrías desde', R.age ? `Los ${R.age}` : 'Pasados los 80', conf)}${stat('Tendrías al retirarte', eur(Math.round(R.start / 1e3) * 1e3), 'en euros de hoy')}</dl>
-        <div class="chart"><canvas id="c-ret" role="img" aria-label="Tu dinero hasta los 95 años"></canvas></div><div id="l-ret"></div>
-        <p class="small soft" style="margin-top:8px">En euros de hoy y antes de impuestos. Pensión desde los 67.${plan > 0 ? ' Incluye tu plan de pensiones.' : ''}</p></section>` : ''}
       <section class="card"><h2>Tus supuestos</h2><div class="fields">${fld('Rentabilidad anual', 'ret', set.ret, '%', .5, 'max="20"')}${fld('Inflación', 'infl', set.infl, '%', .5, 'max="15"')}${fld('Ahorro al mes', 'save', D.monthly, '€', 100)}${fld('Objetivo', 'goal', D.goal, '€', 10000)}
         ${born}${R ? `${fld('Me retiro a los', 'retAge', set.retAge, 'años', 1, 'max="80"')}${fld('Dejo de ahorrar a los', 'stopAge', Math.min(set.stopAge ?? set.retAge, set.retAge), 'años', 1, 'max="80"')}${fld('Gastaré al año', 'spend', set.spend ?? gasYear(), '€', 1000)}${fld('Pensión al año', 'pension', set.pension, '€', 1000)}<label class="f">Confianza<select class="sel" data-in="conf">${[75, 80, 90, 95].map(c => `<option value="${c}" ${c === set.conf ? 'selected' : ''}>${c} %</option>`).join('')}</select></label>` : ''}</div>
         <p class="small soft" style="margin-top:14px">Regla del 4 %: ${eur(D.goal12)} con tu gasto del último año, ${eur(D.goal36)} con el de tres.</p></section>
+      ${R ? `<section class="card" id="ret"><h2>Tu retirada</h2><dl class="stats">${stat('Te llega hasta los 95', pct(R.prob, 0), 'de probabilidad')}${stat('Dura al menos hasta', R.lasts ? `Los ${R.lasts}` : 'Los 95', conf)}${stat('Podrías desde', R.age ? `Los ${R.age}` : 'Pasados los 80', conf)}${stat('Tendrías al retirarte', eur(Math.round(R.start / 1e3) * 1e3), 'en euros de hoy')}</dl>
+        <div class="chart"><canvas id="c-ret" role="img" aria-label="Tu dinero hasta los 95 años"></canvas></div><div id="l-ret"></div>
+        <p class="small soft" style="margin-top:8px">En euros de hoy y antes de impuestos. Pensión desde los 67.${plan > 0 ? ' Incluye tu plan de pensiones.' : ''}</p></section>` : ''}
       </div>
       <section class="card wide" id="plan"><h2>Año a año</h2><p class="small soft">En euros de hoy, sin vehículos</p><div class="scroll"><table class="years"><thead><tr><th>Año</th><th>Ahorro</th><th>Rentabilidad</th><th>Total</th></tr></thead><tbody>${(allYears ? P : P.slice(0, 5)).map(a => `<tr><td>${a.y}</td><td class="${a.aho >= a.rent ? 'hv' : 'soft'}">${bare(eur(a.aho))}</td><td class="${a.rent > a.aho ? 'hv' : 'soft'}">${bare(eur(a.rent))}</td><td><b>${bare(eur(a.total))}</b></td></tr>`).join('')}</tbody></table></div>
         <button class="link" data-act="years" aria-expanded="${allYears}">${allYears ? 'Ver menos' : `Ver los ${P.length} años`}</button></section></div>`;
