@@ -40,21 +40,23 @@ export function pp({ acciones = '2026-12-28', fondos = '2026-12-24', mas = [], s
 <portfolios>${INV.map((s, i) => `<portfolio><uuid>p${i}</uuid><name>${s[0]}</name><isRetired>false</isRetired><referenceAccount reference="../../../accounts/account"/><transactions>${ops[i]}</transactions></portfolio>`).join('')}</portfolios><plans/><taxonomies/><dashboards/><properties/></client>`;
 }
 
-/** El Excel, con diciembre de 2026 relleno. `guardado` es la fecha que Excel escribe dentro del archivo. */
-export function excel({ guardado = '2026-12-28' } = {}) {
+/** El Excel, con diciembre de 2026 relleno. `guardado` es la fecha que Excel escribe dentro del archivo. `ene`: enero de 2027 empezado,
+ *  con las inversiones igual que en diciembre: { ing, gas, flow, cuentas, ib }. */
+export function excel({ guardado = '2026-12-28', ene = null } = {}) {
   const wb = XLSX.utils.book_new(); let pat0 = 0, inv0 = 0;
   for (const y of [2025, 2026, 2027]) {
     const col = m => y === 2027 ? null : (y - 2025) * 12 + m, filas = {}, pon = (n, f) => { filas[n] = Array.from({ length: 12 }, (_, m) => f(m, col(m))); };
     pon('nom', (m, k) => k === null ? 0 : 3000); pon('casa', (m, k) => k === null ? 0 : 1000); pon('viajes', (m, k) => k === null ? 0 : m === 6 ? 600 : 100);
     pon('cuentas', (m, k) => k === null ? 0 : 11730 - (23 - k) * 100); pon('coche', (m, k) => k === null ? 9370 - (m + 1) * 100 : 9370 + (23 - k) * 100); pon('ib', (m, k) => k === null ? 0 : 1000);
     INV.forEach((s, i) => pon(s[1], (m, k) => k === null ? 0 : Math.round(valor(i, k))));
+    const e = y === 2027 && ene; if (e) { filas.nom[0] = e.ing; filas.casa[0] = e.gas; filas.cuentas[0] = e.cuentas; filas.ib[0] = e.ib ?? 1000; INV.forEach((s, i) => { filas[s[1]][0] = Math.round(valor(i, 23)); }); }
     const N = INV.map(s => s[1]), inv = filas.nom.map((_, m) => N.reduce((a, n) => a + filas[n][m], filas.ib[m])), pat = inv.map((v, m) => v + filas.cuentas[m] + filas.coche[m]);
-    const ing = filas.nom, gas = filas.casa.map((v, m) => v + filas.viajes[m]), flow = ing.map((_, m) => col(m) === null ? 0 : 500), F = (n, a) => [n, ...a];
-    const rent = inv.map((v, m) => { if (col(m) === null) return ''; const r = m || inv0 ? v - (m ? inv[m - 1] : inv0) - flow[m] : 100; return r; }), bal = pat.map((v, m) => v - (m ? pat[m - 1] : pat0));
+    const ing = filas.nom, gas = filas.casa.map((v, m) => v + filas.viajes[m]), flow = ing.map((_, m) => e && !m ? e.flow : col(m) === null ? 0 : 500), F = (n, a) => [n, ...a];
+    const rent = inv.map((v, m) => { if (col(m) === null && !(e && !m)) return ''; const r = m || inv0 ? v - (m ? inv[m - 1] : inv0) - flow[m] : 100; return r; }), bal = pat.map((v, m) => v - (m ? pat[m - 1] : pat0));
     const A = [[String(y), 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'], ['Resumen'], F('Ingresos', ing), F('Gastos', gas), F('Ahorro', ing.map((v, m) => v - gas[m])), ['% ahorro'], F('Invertido', flow), F('Rentab inv', rent), ['% cobertura gastos'],
       F('Depreciación', ing.map(() => -100)), F('Balance', bal), F('Patrimonio', pat), [], ['Ingresos'], F('Nómina', filas.nom), F('Total', ing), [], ['Gastos'], F('Vivienda y suministros', filas.casa), F('Viajes', filas.viajes), F('Total', gas), [],
       ['Patrimonio'], F('Cuentas', filas.cuentas), F('Coche', filas.coche), F('Fondos RF', filas['Fondos RF']), F('IB (RF)', filas.ib), ...['Acciones IB (RV)', 'Fondos RV', 'PP (RV)'].map(n => F(n, filas[n])), F('Total invertido', inv), [y, ...pat], [],
-      F('% cash', pat.map(() => 0)), F('% RF', pat.map(() => 0)), F('% RV', pat.map(() => 0)), [], ['', ...(y === 2026 ? ['', '', 'Billetes 300'] : [])], [], F('Banco A', filas.cuentas.map(v => v - v % 1000)), F('Banco B', filas.cuentas.map(v => v % 1000)), F('Total CC', filas.cuentas), [], F('Efectivo IB', filas.ib), F('Bonos IB', filas.ib.map(() => 0)), F('Total IB', filas.ib)];
+      F('% cash', pat.map(() => 0)), F('% RF', pat.map(() => 0)), F('% RV', pat.map(() => 0)), [], ['', ...(y === 2026 ? ['', '', 'Billetes 300'] : [])], [], F('Banco A', filas.cuentas.map(v => v - v % 1000)), ['Banco vacío'], F('Banco B', filas.cuentas.map(v => v % 1000)), F('Total CC', filas.cuentas), [], F('Efectivo IB', filas.ib), F('Bonos IB', filas.ib.map(() => 0)), F('Total IB', filas.ib)];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(A), String(y)); if (y < 2027) { pat0 = pat[11]; inv0 = inv[11]; }
   }
   wb.Props = { ModifiedDate: new Date(guardado + 'T12:00:00') };

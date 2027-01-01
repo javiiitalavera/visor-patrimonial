@@ -70,6 +70,7 @@ else {
   };
   const n = t => +t.replace(/−/g, '-').replace(/[^\d-]/g, ''), tx = (p, s) => p.innerText(s), dicPP = Math.round(X.ppDiciembre() + X.OTROS.cuentas + X.OTROS.coche + X.OTROS.broker);
   const dicExcel = lee('2026-12-28').months.find(x => x.ym === '2026-12').pat;
+  { const c = lee('2026-12-28').months.find(x => x.ym === '2026-12').accts; ok('un banco vacío no corta la lista', c['Banco A'] + c['Banco B'] === X.OTROS.cuentas, JSON.stringify(c)); }
   for (const [t, hoy, exc, inv, fecha, total] of [
     ['28 dic, inversiones de PP', '2026-12-28T12:00:00', { guardado: '2026-12-26' }, {}, '28 dic 2026', dicPP],
     ['31 dic sin actualizar el Excel', '2026-12-31T12:00:00', { guardado: '2026-12-28' }, { acciones: '2026-12-31', fondos: '2026-12-30' }, '31 dic 2026', dicPP],
@@ -113,6 +114,18 @@ else {
     const b = await abre('2027-01-05T12:00:00', exc, { ...ene, mas: [[1, 'BUY', '2027-01-04', 20, 1000]] }), c1 = await col(b); ok('lo que inviertes sale del colchón', c0 - c1 === 1000, `${c0} ${c1}`); await b.context().close();
     const v = await abre('2027-01-05T12:00:00', exc, { ...ene, mas: [[3, 'SELL', '2027-01-04', X.acciones.titulos, V]] }), p1 = n(await tx(v, '#h-val')); ok('vender una cartera entera no cambia el patrimonio', Math.abs(p1 - p0) <= 2, `${p0} ${p1}`);
     await v.click('.nav [data-tab=cartera]'); await v.click('[data-v=resumen]'); const f = v.locator('[data-asset="Acciones IB (RV)"] b'); ok('ni deja su valor antiguo', !await f.count() || n(await f.innerText()) === 0, await f.count() && await f.innerText()); ok('venta: sin errores', !v.fallos.length, v.fallos.join('; ')); await v.context().close();
+  }
+  { // Enero recién empezado: lo aportado que aún no está comprado no es una pérdida
+    const E = (x = {}) => ({ guardado: '2027-01-01', ene: { ing: 4000, gas: 1200, flow: 2000, cuentas: X.OTROS.cuentas - 2000, ...x } }), dic = { acciones: '2026-12-31', fondos: '2026-12-30' }, nue = { acciones: '2027-01-05', fondos: '2027-01-05' }, hoyExcel = dicExcel - 100, hoyPP = dicPP - 100;
+    for (const [t, hoy, exc, inv, total, fila] of [
+      ['precios de diciembre', '2027-01-01T10:00:00', E(), dic, hoyExcel, true], ['sin Portfolio Performance', '2027-01-01T10:00:00', E(), null, hoyExcel, true],
+      ['precios de enero, sin la compra', '2027-01-05T12:00:00', E(), nue, hoyPP, true], ['con la compra', '2027-01-05T12:00:00', E(), { ...nue, mas: [[1, 'BUY', '2027-01-04', 2000 / (50 * Math.pow(1.001, 23) * 1.004 * X.EXTRA), 2000]] }, hoyPP, false],
+      ['enviado al bróker', '2027-01-05T12:00:00', E({ ib: 3000 }), nue, hoyPP, false], ['solo prevista', '2027-01-01T10:00:00', E({ cuentas: X.OTROS.cuentas }), dic, hoyExcel, false]]) {
+      const p = await abre(hoy, exc, inv), v = n(await tx(p, '#h-val')), c = await p.innerText('.move'), r = /Inversiones\s*([−+\d.]+)/.exec(c); ok(`enero, ${t}: total`, Math.abs(v - total) <= 15, `${v}, esperaba ${total}`);
+      ok(`enero, ${t}: sin pérdida falsa`, !r || n(r[1]) > -50, c); await p.click('main [data-month="2027-01"]'); const f = await p.innerText('dialog'); ok(`enero, ${t}: fila «En camino»`, /En camino\s*2\.000/.test(f) === fila && /En camino/.test(f) === fila, f); await p.click('dialog header [data-act=close]');
+      if (fila) { await p.click('.nav [data-tab=cartera]'); if (inv) await p.click('[data-v=resumen]'); await p.click('[data-asset="En camino"]'); await p.click('dialog header [data-act=close]'); for (const x of ['flujo', 'rentab', 'futuro']) await p.click(`.nav [data-tab=${x}]`); await p.click('[data-act=settings]'); await p.click('dialog [data-page=activos]'); ok(`enero, ${t}: no se puede elegir en Ajustes`, !/En camino/.test(await p.innerText('dialog'))); }
+      ok(`enero, ${t}: sin errores`, !p.fallos.length, p.fallos.join('; ')); await p.context().close();
+    }
   }
   { // Una posición sin precio no es una pérdida del 100 %
     const p = await abre('2026-12-28T12:00:00', {}, { sinPrecio: 3 }); await p.click('.nav [data-tab=cartera]'); await p.click('[data-v=posiciones]'); const t = await p.innerText('main');

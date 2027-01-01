@@ -23,12 +23,13 @@
     return { closed: withData.slice(0, last + 1), open: rest.filter(m => n(m) < hoy), cur: rest.find(m => n(m) === hoy) || null };
   }
 
-  const classOf = (label, map) => (map && map[label]) || P().autoClass(label) || 'Fijos';
+  const CAMINO = 'En camino'; // dinero aportado que aún no está comprado
+  const classOf = (label, map) => label === CAMINO ? 'Broker' : (map && map[label]) || P().autoClass(label) || 'Fijos';
 
   /** Lo que aporta una fila a cada clase. La del bróker junta efectivo, opciones y bonos: los bonos y letras del detalle son renta fija
    *  (como mucho, hasta el saldo de la fila) y el resto, efectivo. Sin el detalle leído (datos guardados antes de la 4.5), todo es renta fija. */
   function parts(m, k, map) {
-    const c = classOf(k, map), v = m.assets[k]; if (c !== 'Broker') return { [c]: v };
+    const c = classOf(k, map), v = m.assets[k]; if (c !== 'Broker' || k === CAMINO) return { [c]: v };
     const rf = m.bonds === undefined ? v : Math.max(0, Math.min(m.bonds || 0, v)); return rf ? { RF: rf, Broker: v - rf } : { Broker: v };
   }
 
@@ -178,5 +179,5 @@
     return { items: out.reverse(), unknown };
   }
 
-  root.VisorCalc = { CLASES, sum, split, hasData, noted, classOf, parts, breakdown, invested, series, twr, annualize, irr, vol, byYear, monteCarlo, plan, retire, yearly, review, check };
+  root.VisorCalc = { CLASES, CAMINO, sum, split, hasData, noted, classOf, parts, breakdown, invested, series, twr, annualize, irr, vol, byYear, monteCarlo, plan, retire, yearly, review, check };
 })(typeof window !== 'undefined' ? window : globalThis);

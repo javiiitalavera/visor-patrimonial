@@ -1,4 +1,4 @@
-/* Visor Patrimonial v5.18 — pantallas. La lectura está en parser.js y los números en calc.js. */
+/* Visor Patrimonial v5.19 — pantallas. La lectura está en parser.js y los números en calc.js. */
 (() => {
   'use strict';
   const C = window.VisorCalc, K = window.VisorLock, PP = window.VisorPP, AN = window.VisorAnalisis, $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -56,7 +56,7 @@
   };
   const pending = () => { const u = D.rev.items.filter(i => !set.seen.includes(i.id)); return { now: u.filter(i => i.ym >= addYm(D.L.ym, -11)), old: u.filter(i => i.ym < addYm(D.L.ym, -11)), seen: D.rev.items.filter(i => set.seen.includes(i.id)) }; };
   function derive() {
-    const { closed, open, cur } = C.split({ saved: model.saved, months: blend(model.months) });
+    const { closed, open, cur } = C.split({ saved: model.saved, months: onTheWay(blend(model.months)) });
     if (!closed.length) return null;
     const S = C.series(closed, model, set.map), L = S.at(-1), l12 = S.slice(-12), k = l12.length;
     const gas12 = C.sum(l12.map(s => s.gas)), aho12 = C.sum(l12.map(s => s.aho)), ing12 = C.sum(l12.map(s => s.ing));
@@ -97,20 +97,33 @@
       const i = out.findIndex(m => m.ym === ym); if (i < 0) break; const m = out[i], q = ppRows(ym, Object.keys(prev.assets)), now = ym === hoy;
       if (!q || (!now && !C.hasData(m))) { prev = m; continue; }
       const put = (m, o) => { const n = { ...m, assets: { ...m.assets } }; for (const k in o) { const d = o[k] - (n.assets[k] || 0); n.assets[k] = o[k]; n.pat += d; n.sum += d; if (!['Cash', 'Fijos'].includes(C.classOf(k, set.map))) n.inv += d; } return n; };
-      let n = put(m, q.rows); n.live = true; n.rent = null; // la fórmula del Excel se calculó con sus saldos, no con estos
+      let n = put(m, q.rows); n.live = true; n.rent = null; const stock = k => /accion/.test(window.VisorParser.norm(k)), net = f => C.sum(Object.keys(q.net).filter(f).map(k => q.net[k] || 0)); n.got = net(k => !stock(k)); n.stk = net(stock); // la fórmula del Excel se calculó con sus saldos, no con estos
      
       if (now && !full(n, prev)) {
         // Lo vendido entero no se arrastra.
         const kept = Object.keys(prev.assets).filter(k => prev.assets[k] && !n.assets[k] && !q.sold.has(k)), o = {}; kept.forEach(k => { o[k] = prev.assets[k]; });
         // Lo comprado este mes ya ha salido de donde estaba el dinero: del bróker, las acciones; de las cuentas, lo demás.
-        const cash = kept.find(k => C.classOf(k, set.map) === 'Cash'), brk = kept.find(k => C.classOf(k, set.map) === 'Broker'), stock = k => /accion/.test(window.VisorParser.norm(k)), net = f => C.sum(Object.keys(q.net).filter(f).map(k => q.net[k] || 0));
-        if (brk) { o[brk] -= net(stock); n.bonds = prev.bonds; } if (cash) { o[cash] -= net(k => !stock(k)); n.flow = net(k => !stock(k)); }
-        if (!C.sum(Object.values(n.accts))) { n.accts = prev.accts; if (cash) n.spent = (prev.spent || 0) + net(k => !stock(k)); }
+        const cash = kept.find(k => C.classOf(k, set.map) === 'Cash'), brk = kept.find(k => C.classOf(k, set.map) === 'Broker');
+        if (brk) { o[brk] -= n.stk; n.bonds = prev.bonds; } if (cash) { o[cash] -= n.got; n.flow = n.got; n.carried = true; }
+        if (!C.sum(Object.values(n.accts))) { n.accts = prev.accts; if (cash) n.spent = (prev.spent || 0) + n.got; }
         n = put(n, o);
       }
       out[i] = prev = n;
     }
     return out;
+  }
+
+  /** Lo aportado este mes que aún no está comprado no es una pérdida. Si ya ha salido de las cuentas, sigue siendo tuyo: va en la fila
+   *  «En camino». Si no ha salido, es una previsión y no cuenta. Cuando la compra llega a los saldos, la fila desaparece. */
+  function onTheWay(M) {
+    const hoy = ymToday(), i = M.findIndex(m => m.ym === hoy), m = M[i], p = M.find(x => x.ym === addYm(hoy, -1)); if (!m || !p || !(m.flow > 0) || m.carried || !C.hasData(m)) return M;
+    const cls = k => C.classOf(k, set.map), K = [...new Set([...Object.keys(m.assets), ...Object.keys(p.assets)])], d = f => K.filter(k => f(cls(k))).map(k => (m.assets[k] || 0) - (p.assets[k] || 0));
+    let x = m.flow;
+    if (m.live) { x -= m.got; if (C.sum(d(c => c === 'Broker')) + m.stk >= x / 2) x = 0; } // lo enviado al bróker se ve en su saldo
+    else if (d(c => !['Cash', 'Fijos'].includes(c)).some(v => Math.abs(v) >= 1)) x = 0; // los saldos ya son de este mes
+    if (x < 1) return M;
+    const n = { ...m, rent: null }; if (C.sum(d(c => c === 'Cash')) <= -x / 2) { n.assets = { ...m.assets, [C.CAMINO]: x }; n.pat += x; n.sum += x; n.inv += x; } else n.flow -= x;
+    return M.map((y, j) => j === i ? n : y);
   }
 
   /** Lo derivado de Portfolio Performance se calcula una vez por archivo. */
@@ -539,7 +552,7 @@
       const all = [...new Set(model.months.flatMap(m => Object.keys(m.assets)))], has = k => D.N.assets[k] !== undefined, old = all.filter(k => !has(k));
       const row = k => `<div class="set"><span>${esc(k)}</span><select class="sel" data-map="${esc(k)}" aria-label="Tipo de ${esc(k)}">${C.CLASES.map(c => `<option value="${c}" ${C.classOf(k, set.map) === c ? 'selected' : ''}>${NOMBRE[c]}</option>`).join('')}</select></div>`;
       return `<h3>Tipo de cada activo</h3>${all.filter(has).map(row).join('')}${old.length ? `<details><summary style="font-size:16px;margin-top:6px">De otros años (${old.length})</summary>${old.map(row).join('')}</details>` : ''}
-      ${pp ? `<h3>Carteras de Portfolio Performance</h3><p class="small soft">Fila del Excel que rellena cada una.</p>${pp.ports.map(n => `<div class="set"><span>${esc(n)}</span><select class="sel" data-pmap="${esc(n)}" aria-label="Fila del Excel para ${esc(n)}"><option value="">Ninguna</option>${Object.keys(D.N.assets).map(a => `<option ${excelRow(n) === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></div>`).join('')}` : ''}`; }],
+      ${pp ? `<h3>Carteras de Portfolio Performance</h3><p class="small soft">Fila del Excel que rellena cada una.</p>${pp.ports.map(n => `<div class="set"><span>${esc(n)}</span><select class="sel" data-pmap="${esc(n)}" aria-label="Fila del Excel para ${esc(n)}"><option value="">Ninguna</option>${Object.keys(D.N.assets).filter(a => a !== C.CAMINO).map(a => `<option ${excelRow(n) === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></div>`).join('')}` : ''}`; }],
     liquidez: ['Colchón de liquidez', () => `<div class="set"><span>Objetivo</span><span class="in" style="margin:0">${money('liquid', set.liquid, 500, 'aria-label="Objetivo de liquidez"')}€</span></div>
       <h3>Cuentas que suman</h3>${Object.keys(D.N.accts).map(k => `<label class="check"><span>${esc(k)}</span><input type="checkbox" data-liq="${esc(k)}" ${set.noLiquid.includes(k) ? '' : 'checked'}></label>`).join('')}`],
     futuro: ['Supuestos de Futuro', () => { const row = (t, ...a) => `<label class="set"><span>${t}</span>${box(...a)}</label>`;

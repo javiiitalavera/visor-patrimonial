@@ -88,6 +88,7 @@
       if (!l && !accts.length) { if (cols.some(c => typeof row[c] === 'string' && row[c].trim())) notes.push(p); continue; }
       if (l === 'presupuesto') break;
       if (l && !l.startsWith('total') && nums) { accts.push(p); continue; }
+      if (l && !l.startsWith('total') && accts.length) continue; // un banco sin saldo en todo el año
       if (accts.length) { if (nums) rAcc = p; break; }
     }
 
